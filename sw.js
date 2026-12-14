@@ -3,11 +3,11 @@
 //
 // IMPORTANT: after changing any app file (including config.js),
 // increase VERSION or devices will keep the old copy.
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = `recipes-shell-${VERSION}`;
 const SHELL = [
   './', 'index.html', 'app.js', 'sync.js', 'db.js', 'logic.js', 'styles.css',
-  'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
+  'manifest.webmanifest', 'fonts/Lora-Regular.woff2', 'fonts/Lora-OFL.txt', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
 self.addEventListener('install', (event) => {

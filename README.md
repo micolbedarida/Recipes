@@ -22,7 +22,7 @@ On a free account the repository must be **public**, so it must contain only the
 ```
 index.html  app.js  sync.js  db.js  logic.js  styles.css  sw.js
 manifest.webmanifest  config.example.js  config.js (from step 3)
-icons/  README.md  tests.html  tests.js
+icons/  fonts/  privacy.html  README.md  tests.html  tests.js
 ```
 
 **Never upload** `build/`, `Recipes_Export.enex`, `convert/` or `SPEC.md`. They hold your
@@ -30,7 +30,7 @@ recipes. `.gitignore` excludes them if you use `git`, but **not** if you drag fi
 GitHub website, so pick the files yourself there.
 
 1. On github.com create a new public repository, for example `recipes`.
-2. Choose **Add file → Upload files**, add the files above (drag the `icons` folder too) and commit.
+2. Choose **Add file → Upload files**, add the files above (drag the `icons` and `fonts` folders too) and commit.
 3. Open **Settings → Pages**. Under *Build and deployment* choose **Deploy from a branch**,
    branch `main`, folder `/ (root)`, and save.
 4. After a minute the app is at `https://YOUR-USERNAME.github.io/recipes/`.

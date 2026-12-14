@@ -116,6 +116,8 @@ function renderStatus() {
     : 'Not synced yet';
   if (s.pending && !s.syncing) text += ` · ${plural(s.pending, 'change')} waiting`;
 
+  // Stays out of sight unless something is waiting or needs doing.
+  statusBar.hidden = !(!navigator.onLine || s.pending || !s.configured || !s.signedIn || s.error || s.notice);
   statusBar.querySelector('span').textContent = text;
   const button = statusBar.querySelector('button');
   button.hidden = !s.configured || !navigator.onLine || s.syncing;
@@ -167,43 +169,51 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(
 // ---------- List ----------
 
 async function listScreen() {
+  view.before(statusBar); // keep it safe while the screen is redrawn
   view.innerHTML = `
-    <header class="bar">
-      <h1>Recipes</h1>
-      <a class="button primary" href="#/new">Add recipe</a>
+    <header class="masthead">
+      <div>
+        <h1 class="brand">Micchi's Recipes</h1>
+        <svg class="brush" viewBox="0 0 260 14" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M2 9C30 5 62 4 98 3.500C140 2.500 196 1.500 250 2.500L258 4L247 5.500L256 7.500C214 8 170 8.500 128 10C88 11 50 11.500 18 13L6 12.500L13 11Z"/>
+        </svg>
+      </div>
       <details class="menu">
         <summary class="button" aria-label="Menu">☰</summary>
         <nav><a href="#/tags">Manage Tags</a><a href="#/help">Help</a></nav>
       </details>
     </header>
+    <a class="button primary" href="#/new">Add recipe</a>
     <label class="search"><span class="sr">Search titles</span>
       <input type="search" id="search" placeholder="Search titles" value="${esc(filter.query)}" autocomplete="off"></label>
     <div class="tags" id="offers" role="group" aria-label="Matching tags"></div>
     <details class="filter" ${filter.open ? 'open' : ''}>
-      <summary>Filter by tag<span id="selected"></span></summary>
+      <summary><span>Filter by tag<span id="selected"></span></span></summary>
       <label><span class="sr">Tag filter</span>
         <input type="text" id="expression" placeholder="(parve or dairy) and chocolate" value="${esc(filter.expression)}"
           autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
       <div class="operators" role="group" aria-label="Add to the tag filter">
         ${['and', 'or', 'not', '(', ')'].map((o) => `<button data-add="${o}">${o}</button>`).join('')}
-        <button data-remove aria-label="Delete the last item">⌫</button>
+        <button data-remove aria-label="Delete the last item">Undo</button>
       </div>
       <p class="problem" id="problem" role="status"></p>
       <div class="tags" id="tagpanel"></div>
       <button class="primary show" id="show" hidden></button>
     </details>
-    <div class="row">
+    <div class="row list-meta">
       <span id="count" role="status"></span>
+      <button class="text" id="clear">Clear filters</button>
       <label class="sort">Sort
         <select id="sort">
           ${[['az', 'A–Z'], ['newest', 'Newest first'], ['oldest', 'Oldest first']].map(([value, label]) =>
             `<option value="${value}" ${filter.sort === value ? 'selected' : ''}>${label}</option>`).join('')}
         </select></label>
-      <button id="clear">Clear filters</button>
     </div>
+    <div id="statusslot"></div>
     <div id="import"></div>
     <ul class="recipes" id="results"></ul>`;
 
+  view.querySelector('#statusslot').replaceWith(statusBar); // under the count line
   const search = view.querySelector('#search');
   search.oninput = () => { filter.query = search.value; updateResults(); };
   const details = view.querySelector('details.filter');
@@ -270,6 +280,9 @@ function updateResults() {
   const { match = null, error } = parseTagFilter(filter.expression, tagNames);
   const found = filterRecipes(recipes, { query: filter.query, match, sort: filter.sort });
   drawOffers();
+  view.querySelectorAll('#tagpanel .chip').forEach((chip) => {
+    chip.setAttribute('aria-current', filterUsesTag(filter.expression, chip.dataset.tag, tagNames));
+  });
   view.querySelector('#results').innerHTML = found.map((r) => `
     <li><a href="#/recipe/${encodeURIComponent(r.id)}">
       <span class="title">${esc(r.title)}</span>
@@ -366,12 +379,14 @@ async function runImport(files) {
 async function recipeScreen(id) {
   const recipe = await db.get('recipes', id);
   if (!recipe) return notFound();
+  // Photos placed in the text show there; the gallery holds only the others.
+  const extras = recipe.images.filter((p) => !recipe.body_markdown.includes(`(${p})`));
   view.innerHTML = `
     <header class="bar">
-      <a class="button" href="#/">Back</a>
+      <a class="button text" href="#/">Back</a>
       <span class="grow"></span>
-      <a class="button" href="#/edit/${encodeURIComponent(id)}">Edit</a>
-      <button class="danger" id="delete">Delete</button>
+      <a class="button text" href="#/edit/${encodeURIComponent(id)}">Edit</a>
+      <button class="text" id="delete">Delete</button>
     </header>
     <article>
       <h1>${esc(recipe.title)}</h1>
@@ -383,8 +398,10 @@ async function recipeScreen(id) {
       </div>
       <p class="meta" id="updated"></p>
       <div class="body">${renderMarkdown(recipe.body_markdown)}</div>
-      ${recipe.images.length ? `<h2>Photos</h2><div class="gallery">${recipe.images.map((p, i) => `
-        <button data-photo="${i}" aria-label="View photo ${i + 1} full size"><img data-path="${esc(p)}" alt=""></button>`).join('')}</div>` : ''}
+      ${extras.length ? `<h2>Photos</h2><div class="gallery">${extras.map((p) => {
+        const i = recipe.images.indexOf(p);
+        return `<button data-photo="${i}" aria-label="View photo ${i + 1} full size"><img data-path="${esc(p)}" alt=""></button>`;
+      }).join('')}</div>` : ''}
     </article>`;
 
   const allRecipes = await db.all('recipes');
@@ -460,7 +477,7 @@ async function recipeScreen(id) {
 }
 
 function notFound() {
-  view.innerHTML = '<p>Recipe not found.</p><a class="button" href="#/">Back</a>';
+  view.innerHTML = '<p>Recipe not found.</p><a class="button text" href="#/">Back</a>';
 }
 
 // ---------- Add / edit ----------
@@ -504,7 +521,7 @@ async function editScreen(id) {
   view.innerHTML = `
     <form novalidate>
       <header class="bar">
-        <a class="button" href="${back}">Cancel</a>
+        <a class="button text" href="${back}">Cancel</a>
         <span class="grow"></span>
         <button class="primary" type="submit">Save</button>
       </header>
@@ -533,7 +550,7 @@ async function editScreen(id) {
 
   const drawChips = () => {
     view.querySelector('#chips').innerHTML = state.tags.map((t, i) => `
-      <button type="button" class="chip" data-i="${i}" aria-label="Remove tag ${esc(t)}">${esc(t)} ✕</button>`).join('');
+      <button type="button" class="chip" data-i="${i}" aria-label="Remove tag ${esc(t)}">${esc(t)} ×</button>`).join('');
   };
   const drawSuggestions = () => {
     view.querySelector('#suggestions').innerHTML = tagChoices(state.tagText, allTags, state.tags);
@@ -650,14 +667,14 @@ async function tagsScreen() {
   const all = await db.all('recipes');
   const tags = tagCounts(all);
   view.innerHTML = `
-    <header class="bar"><a class="button" href="#/">Back</a><h1>Manage Tags</h1></header>
+    <header class="bar"><a class="button text" href="#/">Back</a><h1>Manage Tags</h1></header>
     <p role="status" id="progress"></p>
     <ul class="taglist">${tags.map((t) => `
       <li data-tag="${esc(t.name)}">
         <span><strong>${esc(t.name)}</strong> <span class="meta">${plural(t.count, 'recipe')}</span></span>
         <span class="actions"><button data-do="rename">Rename</button>
         <button data-do="merge">Merge into…</button>
-        <button data-do="delete" class="danger">Delete</button></span>
+        <button data-do="delete" class="text">Delete</button></span>
       </li>`).join('')}</ul>
     <dialog id="merge"><form method="dialog">
       <label>Merge into <select></select></label>
@@ -713,7 +730,7 @@ async function tagsScreen() {
 async function recoverScreen() {
   const entries = await sync.listConflicts();
   view.innerHTML = `
-    <header class="bar"><a class="button" href="#/">Back</a><h1>Old versions</h1></header>
+    <header class="bar"><a class="button text" href="#/">Back</a><h1>Old versions</h1></header>
     <p>When two devices change the same recipe, the newer change wins. The other version is kept
     here, on this device only, for 7 days.</p>
     ${entries.length ? '' : '<p class="meta">Nothing to recover.</p>'}
@@ -739,7 +756,7 @@ async function recoverScreen() {
 
 function helpScreen() {
   view.innerHTML = `
-    <header class="bar"><a class="button" href="#/">Back</a><h1>Help</h1></header>
+    <header class="bar"><a class="button text" href="#/">Back</a><h1>Help</h1></header>
     <h2>Filtering by tag</h2>
     <p>Type tags joined by <b>and</b>, <b>or</b> and <b>not</b>, or tap them in the list. For example:
     <code>(parve or dairy) and chocolate</code>, or <code>chocolate and not dairy</code>. When you use
@@ -776,6 +793,7 @@ async function route() {
   if (current === '#/') listScroll = window.scrollY;
   current = hash;
   if (viewer.open) viewer.close();
+  view.before(statusBar); // the list moves it under its count line
   const [, screen = '', arg = ''] = hash.split('/');
   let id = '';
   try { id = decodeURIComponent(arg); } catch { /* broken link */ }
