@@ -1,0 +1,191 @@
+// Tests for logic.js. Open tests.html through a local web server (see README).
+// They use no storage and no network, so they cannot touch your recipes.
+import {
+  nowIso, slugify, uniqueId, tagCounts, addTag, renameTag, deleteTag, filterRecipes,
+  planOutbox, decideMerge, renderMarkdown,
+} from './logic.js';
+
+const results = [];
+function test(name, fn) {
+  try { fn(); results.push({ name }); } catch (error) { results.push({ name, error: error.message }); }
+}
+function equal(actual, expected) {
+  const [a, e] = [JSON.stringify(actual), JSON.stringify(expected)];
+  if (a !== e) throw new Error(`expected ${e}\n  actual ${a}`);
+}
+
+const recipe = (title, tags = [], extra = {}) => ({
+  id: slugify(title), title, tags, images: [], body_markdown: '',
+  created: '2021-01-01T00:00:00Z', updated: '2021-01-01T00:00:00Z', ...extra,
+});
+const book = [
+  recipe('Brownies', ['Dessert', 'Chocolate']),
+  recipe('apple crumble', ['Dessert', 'Vegetarian']),
+  recipe('Brownies (photo)', []),
+  recipe('Soup', ['Vegetarian']),
+];
+const titles = (list) => list.map((r) => r.title);
+
+test('timestamps are ISO 8601 without milliseconds', () => {
+  equal(nowIso(new Date('2021-02-03T21:06:38.512Z')), '2021-02-03T21:06:38Z');
+});
+
+test('slugify', () => {
+  equal(slugify('Apple Crumble (dairy)'), 'apple-crumble-dairy');
+  equal(slugify("  Grandpa's  Potatoes! "), 'grandpa-s-potatoes');
+  equal(slugify('Plätzchen è'), 'platzchen-e');
+  equal(slugify('???'), 'untitled');
+  equal(slugify('a'.repeat(100)).length, 80);
+});
+
+test('new ids get -2, -3 when taken', () => {
+  equal(uniqueId('Soup', []), 'soup');
+  equal(uniqueId('Soup', ['soup']), 'soup-2');
+  equal(uniqueId('Soup', ['soup', 'soup-2']), 'soup-3');
+});
+
+test('list is sorted by title, ignoring case', () => {
+  equal(titles(filterRecipes(book)), ['apple crumble', 'Brownies', 'Brownies (photo)', 'Soup']);
+});
+
+test('search is a case-insensitive title substring', () => {
+  equal(titles(filterRecipes(book, { query: 'BROWN' })), ['Brownies', 'Brownies (photo)']);
+  equal(titles(filterRecipes(book, { query: 'chocolate' })), []);
+});
+
+test('tag filter AND and OR', () => {
+  const tags = ['Vegetarian', 'Dessert'];
+  equal(titles(filterRecipes(book, { tags, mode: 'AND' })), ['apple crumble']);
+  equal(titles(filterRecipes(book, { tags, mode: 'OR' })), ['apple crumble', 'Brownies', 'Soup']);
+});
+
+test('search and tags combine', () => {
+  equal(titles(filterRecipes(book, { query: 'so', tags: ['vegetarian'] })), ['Soup']);
+});
+
+test('tag counts are alphabetical', () => {
+  equal(tagCounts(book), [{ name: 'Chocolate', count: 1 }, { name: 'Dessert', count: 2 }, { name: 'Vegetarian', count: 2 }]);
+});
+
+test('typing an existing tag reuses its spelling', () => {
+  equal(addTag([], 'dessert', ['Dessert']), ['Dessert']);
+  equal(addTag(['Dessert'], 'DESSERT', ['Dessert']), ['Dessert']);
+  equal(addTag([], '  New   tag ', []), ['New tag']);
+  equal(addTag(['a'], '   ', []), ['a']);
+});
+
+test('rename changes only recipes with the tag', () => {
+  const changed = renameTag(book, 'dessert', 'Desserts');
+  equal(changed.map((r) => [r.title, r.tags]), [
+    ['Brownies', ['Desserts', 'Chocolate']], ['apple crumble', ['Desserts', 'Vegetarian']],
+  ]);
+  equal(book[0].tags, ['Dessert', 'Chocolate']); // input untouched
+});
+
+test('renaming to an existing tag merges, keeping the target spelling', () => {
+  const list = [recipe('A', ['Sweet', 'Dessert']), recipe('B', ['Sweet']), recipe('C', ['Dessert'])];
+  const changed = renameTag(list, 'sweet', 'DESSERT');
+  equal(changed.map((r) => [r.title, r.tags]), [['A', ['Dessert']], ['B', ['Dessert']]]);
+});
+
+test('changing only capitals changes the spelling', () => {
+  equal(renameTag(book, 'Dessert', 'DESSERT').map((r) => r.tags[0]), ['DESSERT', 'DESSERT']);
+  equal(renameTag(book, 'Dessert', 'Dessert'), []);
+  equal(renameTag(book, 'Dessert', '  '), []);
+});
+
+test('delete tag, case-insensitive, keeps recipes', () => {
+  const changed = deleteTag(book, 'VEGETARIAN');
+  equal(changed.map((r) => [r.title, r.tags]), [['apple crumble', ['Dessert']], ['Soup', []]]);
+});
+
+// Apply planOutbox to a queue, as sync.js does.
+const queueUp = (...ops) => {
+  let seq = 0;
+  let queue = [];
+  for (const op of ops) {
+    const { remove, add } = planOutbox(queue, op);
+    queue = queue.filter((e) => !remove.includes(e.seq));
+    if (add) queue.push({ ...add, seq: ++seq });
+  }
+  return queue.map((e) => `${e.type}:${e.path ?? e.id}`);
+};
+
+test('outbox keeps photos ahead of their recipe', () => {
+  equal(queueUp(
+    { type: 'upsert', id: 'a' },
+    { type: 'upsert', id: 'b' },
+    { type: 'image', id: 'a', path: 'images/1.jpg' },
+    { type: 'upsert', id: 'a' },
+  ), ['upsert:b', 'image:images/1.jpg', 'upsert:a']);
+});
+
+test('outbox: deleting cancels pending uploads', () => {
+  equal(queueUp(
+    { type: 'image', id: 'a', path: 'images/1.jpg' },
+    { type: 'upsert', id: 'a' },
+    { type: 'upsert', id: 'b' },
+    { type: 'trash', id: 'a', images: ['images/1.jpg'] },
+  ), ['upsert:b', 'trash:a']);
+});
+
+test('outbox: removing a photo cancels its upload', () => {
+  equal(queueUp(
+    { type: 'image', id: 'a', path: 'images/1.jpg' },
+    { type: 'upsert', id: 'a' },
+    { type: 'trashImage', id: 'a', path: 'images/1.jpg' },
+  ), ['upsert:a', 'trashImage:images/1.jpg']);
+});
+
+test('conflicts: last write wins', () => {
+  const older = recipe('A', [], { updated: '2021-01-01T00:00:00Z' });
+  const newer = recipe('A', ['x'], { updated: '2021-01-02T00:00:00Z' });
+  const decide = (o) => decideMerge({ pendingUpsert: true, pendingTrash: false, synced: true, ...o });
+  equal(decide({ local: older, remote: newer }), 'remote-wins');
+  equal(decide({ local: newer, remote: older }), 'local-wins');
+  equal(decide({ local: newer, remote: older, pendingUpsert: false }), 'take-remote');
+  equal(decide({ local: undefined, remote: older }), 'take-remote');
+  equal(decide({ local: older, remote: { ...older } }), 'same');
+  equal(decide({ local: older, remote: newer, pendingTrash: true }), 'skip');
+  equal(decide({ local: older, remote: { ...newer, created: '2022-01-01T00:00:00Z' }, synced: false }), 'rename-local');
+});
+
+test('markdown: formatting and lists', () => {
+  equal(renderMarkdown('## Method'), '<h3>Method</h3>');
+  equal(renderMarkdown('a **b** *c*'), '<p>a <strong>b</strong> <em>c</em></p>');
+  equal(renderMarkdown('- a\n- b'), '<ul><li>a</li><li>b</li></ul>');
+  equal(renderMarkdown('1. a\n  - b\n2. c'), '<ol><li>a<ul><li>b</li></ul></li><li>c</li></ol>');
+});
+
+test('markdown: bold across lines and stray spaces (as in the imported recipes)', () => {
+  equal(renderMarkdown('**\nSauce\n**\nplain'),
+    '<p><strong>Sauce</strong></p><p>plain</p>');
+  equal(renderMarkdown('- 250g **flour **'), '<ul><li>250g <strong>flour </strong></li></ul>');
+  equal(renderMarkdown('3tbsp oil* plus more'), '<p>3tbsp oil* plus more</p>');
+});
+
+test('markdown: links and images', () => {
+  equal(renderMarkdown('![image](images/x.jpg)'), '<p><img data-path="images/x.jpg" alt="image"></p>');
+  equal(renderMarkdown('see https://a.com/x_y_z.'),
+    '<p>see <a href="https://a.com/x_y_z" target="_blank" rel="noopener noreferrer">https://a.com/x_y_z</a>.</p>');
+  equal(renderMarkdown('[here](https://a.com)'),
+    '<p><a href="https://a.com" target="_blank" rel="noopener noreferrer">here</a></p>');
+});
+
+test('markdown: HTML and unsafe links are escaped', () => {
+  equal(renderMarkdown('<img src=x onerror=alert(1)>'), '<p>&lt;img src=x onerror=alert(1)&gt;</p>');
+  equal(renderMarkdown('[a](javascript:alert(1))'), '<p>[a](javascript:alert(1))</p>');
+  equal(renderMarkdown('![a](https://evil/x.png)').includes('<img'), false);
+});
+
+const failed = results.filter((r) => r.error);
+document.getElementById('summary').textContent = failed.length
+  ? `${failed.length} of ${results.length} tests FAILED`
+  : `All ${results.length} tests passed`;
+document.getElementById('results').innerHTML = '';
+for (const r of results) {
+  const li = document.createElement('li');
+  li.textContent = r.error ? `FAIL ${r.name}\n  ${r.error}` : `ok ${r.name}`;
+  if (r.error) li.className = 'fail';
+  document.getElementById('results').append(li);
+}
