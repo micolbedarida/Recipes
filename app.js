@@ -6,6 +6,7 @@ import * as sync from './sync.js';
 import {
   escapeHtml as esc, renderMarkdown, filterRecipes, tagCounts, addTag, renameTag,
   deleteTag, uniqueId, nowIso, parseTagFilter, addToFilter, removeLastFromFilter,
+  filterUsesTag,
 } from './logic.js';
 
 const view = document.getElementById('view');
@@ -16,6 +17,7 @@ const banner = document.getElementById('banner');
 const filter = { query: '', expression: '', sort: 'az', open: false };
 let listScroll = 0;
 let editor = null; // state of the open edit form
+let shownRecipe = {}; // id and `updated` of the recipe page on screen
 let busy = false;  // a bulk change or import is running
 
 const date = (iso) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
@@ -176,6 +178,7 @@ async function listScreen() {
     </header>
     <label class="search"><span class="sr">Search titles</span>
       <input type="search" id="search" placeholder="Search titles" value="${esc(filter.query)}" autocomplete="off"></label>
+    <div class="tags" id="offers" role="group" aria-label="Matching tags"></div>
     <details class="filter" ${filter.open ? 'open' : ''}>
       <summary>Filter by tag<span id="selected"></span></summary>
       <label><span class="sr">Tag filter</span>
@@ -217,6 +220,12 @@ async function listScreen() {
     setExpression(button.dataset.add
       ? addToFilter(filter.expression, button.dataset.add, tagNames)
       : removeLastFromFilter(filter.expression, tagNames));
+  };
+  view.querySelector('#offers').onclick = (e) => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    filter.query = search.value = ''; // the typed text becomes a tag filter
+    setExpression(addToFilter(filter.expression, button.dataset.tag, tagNames));
   };
   view.querySelector('#tagpanel').onclick = (e) => {
     const button = e.target.closest('button');
@@ -260,6 +269,7 @@ async function refreshList() {
 function updateResults() {
   const { match = null, error } = parseTagFilter(filter.expression, tagNames);
   const found = filterRecipes(recipes, { query: filter.query, match, sort: filter.sort });
+  drawOffers();
   view.querySelector('#results').innerHTML = found.map((r) => `
     <li><a href="#/recipe/${encodeURIComponent(r.id)}">
       <span class="title">${esc(r.title)}</span>
@@ -274,6 +284,16 @@ function updateResults() {
   show.disabled = !!error;
   show.textContent = error ? 'Finish the filter to show recipes' : `Show ${plural(found.length, 'recipe')}`;
   view.querySelector('#clear').hidden = !filter.query && !filter.expression;
+}
+
+/** Tags with a word starting with what is being typed in the search box. */
+function drawOffers() {
+  const q = filter.query.trim().toLowerCase();
+  const startsAWord = (tag) => tag.toLowerCase().split(' ').some((_, i, words) => words.slice(i).join(' ').startsWith(q));
+  const offers = q.length < 2 ? [] : tagNames
+    .filter((t) => startsAWord(t) && !filterUsesTag(filter.expression, t, tagNames)).slice(0, 5);
+  view.querySelector('#offers').innerHTML = offers.map((t) => `
+    <button class="chip" data-tag="${esc(t)}">Filter by tag: <b>${esc(t)}</b></button>`).join('');
 }
 
 // ---------- First-run import ----------
@@ -355,18 +375,67 @@ async function recipeScreen(id) {
     </header>
     <article>
       <h1>${esc(recipe.title)}</h1>
-      <div class="tags">${recipe.tags.map((t) => `<button class="chip" data-tag="${esc(t)}" title="Filter by this tag">${esc(t)}</button>`).join('')}</div>
-      <p class="meta">Updated ${date(recipe.updated)}</p>
+      <div class="tags" id="rtags"></div>
+      <div id="tagadd" hidden>
+        <label class="sr" for="newtag">New tag</label>
+        <input id="newtag" autocomplete="off" autocapitalize="off" placeholder="Type a tag" enterkeyhint="done">
+        <div class="tags" id="suggestions" aria-label="Matching tags"></div>
+      </div>
+      <p class="meta" id="updated"></p>
       <div class="body">${renderMarkdown(recipe.body_markdown)}</div>
       ${recipe.images.length ? `<h2>Photos</h2><div class="gallery">${recipe.images.map((p, i) => `
         <button data-photo="${i}" aria-label="View photo ${i + 1} full size"><img data-path="${esc(p)}" alt=""></button>`).join('')}</div>` : ''}
     </article>`;
 
-  view.querySelector('article .tags').onclick = async (e) => {
+  const allRecipes = await db.all('recipes');
+  let allTags = tagCounts(allRecipes).map((t) => t.name);
+  let shownTags = recipe.tags;
+  const adder = view.querySelector('#tagadd');
+  const input = view.querySelector('#newtag');
+  const suggestions = view.querySelector('#suggestions');
+  const drawTags = (updated) => {
+    view.querySelector('#rtags').innerHTML = shownTags.map((t) =>
+      `<button class="chip" data-tag="${esc(t)}" title="Filter by this tag">${esc(t)}</button>`).join('') +
+      `<button class="chip new" id="addtag" aria-expanded="${!adder.hidden}">${adder.hidden ? '+ Tag' : 'Done'}</button>`;
+    view.querySelector('#updated').textContent = `Updated ${date(updated)}`;
+    shownRecipe.updated = updated;
+  };
+  const drawChoices = () => { suggestions.innerHTML = tagChoices(input.value, allTags, shownTags); };
+  const addToRecipe = async (text) => {
+    const stored = await db.get('recipes', id);
+    if (!stored) return;
+    const tags = text.split(',').reduce((list, name) => addTag(list, name, allTags), stored.tags);
+    input.value = '';
+    if (tags.length !== stored.tags.length) {
+      shownTags = tags;
+      const updated = nowIso();
+      drawTags(updated); // before saving, so the sync redraw sees nothing new
+      allTags = [...new Set([...allTags, ...tags])];
+      await sync.saveRecipe({ ...stored, tags, updated }, { base: stored.updated });
+    }
+    drawChoices();
+  };
+  input.oninput = drawChoices;
+  input.onkeydown = (e) => { if (e.key === 'Enter') addToRecipe(input.value); };
+  suggestions.onclick = (e) => {
+    const button = e.target.closest('button');
+    if (button) addToRecipe(button.dataset.tag);
+  };
+  shownRecipe = { id, updated: recipe.updated };
+  drawTags(recipe.updated);
+
+  view.querySelector('#rtags').onclick = async (e) => {
     const button = e.target.closest('button');
     if (!button) return;
-    const all = recipes.length ? recipes : await db.all('recipes');
-    const names = tagCounts(all).map((t) => t.name);
+    if (button.id === 'addtag') {
+      adder.hidden = !adder.hidden;
+      input.value = '';
+      drawChoices();
+      drawTags(shownRecipe.updated);
+      if (!adder.hidden) input.focus();
+      return;
+    }
+    const names = tagCounts(await db.all('recipes')).map((t) => t.name);
     const tag = names.find((n) => n.toLowerCase() === button.dataset.tag.toLowerCase()) ?? button.dataset.tag;
     // Narrow the filter to this tag, unless it is already exactly that.
     if (filter.expression !== tag) filter.expression = addToFilter(filter.expression, tag, names);
@@ -398,6 +467,21 @@ function notFound() {
 
 const snapshot = (e) => JSON.stringify([e.title, e.tags, e.body, e.images, e.added.length]);
 const isDirty = () => Boolean(editor) && (snapshot(editor) !== editor.original || Boolean(editor.tagText.trim()));
+
+/** Buttons for the tags matching what was typed, plus one to create it as new. */
+function tagChoices(text, allTags, chosen) {
+  const name = text.trim();
+  const q = name.toLowerCase();
+  if (!q) return '';
+  const same = (t) => t.toLowerCase() === q;
+  const taken = new Set(chosen.map((t) => t.toLowerCase()));
+  const button = (tag, label, extra = '') =>
+    `<button type="button" class="chip ${extra}" data-tag="${esc(tag)}">${esc(label)}</button>`;
+  let html = allTags.filter((t) => t.toLowerCase().includes(q) && !taken.has(t.toLowerCase()))
+    .slice(0, 8).map((t) => button(t, `+ ${t}`)).join('');
+  if (!allTags.some(same) && !taken.has(q)) html += button(name, `+ Add new tag “${name}”`, 'new');
+  return html;
+}
 
 async function editScreen(id) {
   const recipe = id ? await db.get('recipes', id) : null;
@@ -452,12 +536,7 @@ async function editScreen(id) {
       <button type="button" class="chip" data-i="${i}" aria-label="Remove tag ${esc(t)}">${esc(t)} ✕</button>`).join('');
   };
   const drawSuggestions = () => {
-    const q = state.tagText.trim().toLowerCase();
-    const matches = q
-      ? allTags.filter((t) => t.toLowerCase().includes(q) && !state.tags.some((x) => x.toLowerCase() === t.toLowerCase())).slice(0, 8)
-      : [];
-    view.querySelector('#suggestions').innerHTML = matches.map((t) => `
-      <button type="button" class="chip" data-tag="${esc(t)}">+ ${esc(t)}</button>`).join('');
+    view.querySelector('#suggestions').innerHTML = tagChoices(state.tagText, allTags, state.tags);
   };
   const commitTag = (text) => {
     state.tags = addTag(state.tags, text, allTags);
@@ -729,7 +808,12 @@ sync.onStatus((s, version) => {
     if (editor || busy || viewer.open) return;
     if (current === '#/') return refreshList();
     const y = window.scrollY;
-    if (current.startsWith('#/recipe/')) await recipeScreen(decodeURIComponent(current.slice(9)));
+    if (current.startsWith('#/recipe/')) {
+      const open = decodeURIComponent(current.slice(9));
+      const adding = view.querySelector('#tagadd')?.hidden === false;
+      if (adding && (await db.get('recipes', open))?.updated === shownRecipe.updated) return;
+      await recipeScreen(open);
+    }
     else if (current === '#/tags' && !view.querySelector('dialog[open]')) await tagsScreen();
     window.scrollTo(0, y);
   }, 200);

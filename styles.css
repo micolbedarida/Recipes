@@ -115,6 +115,9 @@ textarea { resize: vertical; }
 .sort select { width: auto; }
 .tags { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0; }
 .chip { border-radius: 2rem; font-size: .9rem; }
+.chip.new { border-style: dashed; }
+#offers:empty { display: none; }
+#tagadd { margin-bottom: .5rem; }
 
 .recipes, .taglist { list-style: none; padding: 0; margin: 0; }
 .recipes li { border-bottom: 1px solid var(--line); content-visibility: auto; contain-intrinsic-size: auto 65px; }

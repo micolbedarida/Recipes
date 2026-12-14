@@ -230,6 +230,11 @@ export function addToFilter(text, piece, tagNames = []) {
   return before + (piece === ')' || before.endsWith('(') ? '' : ' ') + word;
 }
 
+/** Whether a tag already appears in a filter. */
+export function filterUsesTag(text, tag, tagNames = []) {
+  return tokenize(text, tagNames).some((t) => t.value && lower(t.value) === lower(tag));
+}
+
 /** The filter without its last tag, operator or parenthesis. */
 export function removeLastFromFilter(text, tagNames = []) {
   const last = tokenize(text, tagNames).at(-1);

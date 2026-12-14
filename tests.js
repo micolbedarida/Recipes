@@ -3,6 +3,7 @@
 import {
   nowIso, slugify, uniqueId, tagCounts, addTag, renameTag, deleteTag, filterRecipes,
   parseTagFilter, addToFilter, removeLastFromFilter,
+  filterUsesTag,
   planOutbox, decideMerge, renderMarkdown,
 } from './logic.js';
 
@@ -94,6 +95,11 @@ test('tapping builds a filter', () => {
   equal(tap('Chocolate', 'not', 'Dairy'), 'Chocolate and not Dairy');
   equal(removeLastFromFilter('Parve and ready to video', names), 'Parve and');
   equal(removeLastFromFilter('Parve', names), '');
+});
+
+test('knows whether a tag is already in the filter', () => {
+  equal(filterUsesTag('(parve or ready to video)', 'Ready to video', names), true);
+  equal(filterUsesTag('parve', 'Dairy', names), false);
 });
 
 test('search and tags combine', () => {
