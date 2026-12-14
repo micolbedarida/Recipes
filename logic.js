@@ -90,18 +90,150 @@ export function deleteTag(recipes, tag) {
 
 // ---------- List ----------
 
-/** Title substring search AND tag filter, sorted by title. */
-export function filterRecipes(recipes, { query = '', tags = [], mode = 'AND' } = {}) {
+/**
+ * The list: title search, optional tag test (see parseTagFilter) and sort order.
+ * sort is 'az', 'newest' or 'oldest'; the last two use the date added.
+ */
+export function filterRecipes(recipes, { query = '', match = null, sort = 'az' } = {}) {
   const q = lower(query.trim());
-  const wanted = [...tags].map(lower);
+  const byTitle = (a, b) => byName(a.title, b.title);
+  const byAge = (a, b) => Date.parse(a.created) - Date.parse(b.created);
+  const order = {
+    az: byTitle,
+    oldest: (a, b) => byAge(a, b) || byTitle(a, b),
+    newest: (a, b) => byAge(b, a) || byTitle(a, b),
+  }[sort];
   return recipes
-    .filter((r) => {
-      if (q && !lower(r.title).includes(q)) return false;
-      if (!wanted.length) return true;
-      const has = new Set(r.tags.map(lower));
-      return mode === 'OR' ? wanted.some((t) => has.has(t)) : wanted.every((t) => has.has(t));
-    })
-    .sort((a, b) => byName(a.title, b.title));
+    .filter((r) => (!q || lower(r.title).includes(q)) && (!match || match(new Set(r.tags.map(lower)))))
+    .sort(order);
+}
+
+// ---------- Typed tag filter, e.g. (parve or dairy) and not chocolate ----------
+
+const OPERATORS = ['and', 'or', 'not'];
+const QUOTES = /["“”]/; // phones often type curly quotes
+
+/**
+ * Split a filter into tokens {type, value, start}. Known tag names are matched
+ * first (longest first), so names with spaces need no quotes.
+ */
+function tokenize(text, tagNames) {
+  const known = tagNames.filter((n) => !OPERATORS.includes(lower(n))).sort((a, b) => b.length - a.length);
+  const endsAt = (i) => i >= text.length || /[\s()"“”]/.test(text[i]);
+  const tokens = [];
+  let i = 0;
+  while (i < text.length) {
+    if (/\s/.test(text[i])) { i++; continue; }
+    const start = i;
+    const tag = known.find((n) => lower(text.slice(i, i + n.length)) === lower(n) && endsAt(i + n.length));
+    if (tag) {
+      tokens.push({ type: 'tag', value: tag, start });
+      i += tag.length;
+    } else if (text[i] === '(' || text[i] === ')') {
+      tokens.push({ type: text[i], start });
+      i++;
+    } else if (QUOTES.test(text[i])) {
+      let end = i + 1;
+      while (end < text.length && !QUOTES.test(text[end])) end++;
+      tokens.push({ type: 'tag', value: text.slice(i + 1, end), start });
+      i = end + 1;
+    } else {
+      const word = text.slice(i).match(/^[^\s()"“”]+/)[0];
+      i += word.length;
+      const previous = tokens.at(-1);
+      if (OPERATORS.includes(lower(word))) tokens.push({ type: lower(word), start });
+      else if (previous?.type === 'word') previous.value = text.slice(previous.start, i);
+      else tokens.push({ type: 'word', value: word, start }); // not a known tag
+    }
+  }
+  return tokens;
+}
+
+/**
+ * Returns {match} (null for an empty filter; otherwise a function taking a Set
+ * of lower-case tags) or {error} with a message to show.
+ */
+export function parseTagFilter(text, tagNames = []) {
+  const tokens = tokenize(text, tagNames);
+  if (!tokens.length) return { match: null };
+  const known = new Set(tagNames.map(lower));
+  let pos = 0;
+  const fail = (message) => { throw new Error(message); };
+
+  // Terms joined by one kind of operator. Mixing needs parentheses.
+  const group = () => {
+    const parts = [term()];
+    let operator = null;
+    while (pos < tokens.length && tokens[pos].type !== ')') {
+      const { type } = tokens[pos++];
+      if (type !== 'and' && type !== 'or') fail('Put “and” or “or” between tags.');
+      if (operator && type !== operator) {
+        fail('Add parentheses to show how “and” and “or” group, for example (parve or dairy) and chocolate.');
+      }
+      operator = type;
+      parts.push(term());
+    }
+    return operator === 'or'
+      ? (has) => parts.some((part) => part(has))
+      : (has) => parts.every((part) => part(has));
+  };
+
+  const term = () => {
+    const token = tokens[pos++];
+    if (!token) fail('The filter isn’t finished yet.');
+    if (token.type === 'not') {
+      const inner = term();
+      return (has) => !inner(has);
+    }
+    if (token.type === '(') {
+      const inner = group();
+      if (tokens[pos++]?.type !== ')') fail('A “)” is missing.');
+      return inner;
+    }
+    if (token.type !== 'tag' && token.type !== 'word') fail(`A tag is missing before “${token.type}”.`);
+    const name = lower(token.value);
+    if (!known.has(name)) fail(`No tag called “${token.value}”.`);
+    return (has) => has.has(name);
+  };
+
+  try {
+    const match = group();
+    if (pos < tokens.length) fail('There is a “)” without a “(”.');
+    return { match };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+/**
+ * Add a tapped tag, operator or parenthesis to the end of a filter. A tag, "not"
+ * or "(" straight after a tag gets "and" first; if the filter so far is an "or"
+ * list, it is put in parentheses so the result stays unambiguous.
+ */
+export function addToFilter(text, piece, tagNames = []) {
+  const tokens = tokenize(text, tagNames);
+  const operator = OPERATORS.includes(piece) || piece === '(' || piece === ')';
+  const word = !operator ? (OPERATORS.includes(lower(piece)) ? `"${piece}"` : piece) : piece;
+  let before = text.trimEnd();
+  if (!before) return word;
+  const afterTerm = ['tag', 'word', ')'].includes(tokens.at(-1)?.type);
+  if (afterTerm && !['and', 'or', ')'].includes(piece)) {
+    let depth = 0;
+    const topLevelOr = tokens.some((t) => {
+      if (t.type === '(') depth++;
+      if (t.type === ')') depth--;
+      return t.type === 'or' && depth === 0;
+    });
+    if (topLevelOr && !parseTagFilter(before, tagNames).error) before = `(${before})`;
+    before += ' and';
+  }
+  return before + (piece === ')' || before.endsWith('(') ? '' : ' ') + word;
+}
+
+/** The filter without its last tag, operator or parenthesis. */
+export function removeLastFromFilter(text, tagNames = []) {
+  const last = tokenize(text, tagNames).at(-1);
+  return last ? text.slice(0, last.start).trimEnd() : '';
 }
 
 // ---------- Outbox ----------

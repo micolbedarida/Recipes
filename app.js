@@ -5,14 +5,15 @@ import * as db from './db.js';
 import * as sync from './sync.js';
 import {
   escapeHtml as esc, renderMarkdown, filterRecipes, tagCounts, addTag, renameTag,
-  deleteTag, uniqueId, nowIso,
+  deleteTag, uniqueId, nowIso, parseTagFilter, addToFilter, removeLastFromFilter,
 } from './logic.js';
 
 const view = document.getElementById('view');
 const statusBar = document.getElementById('status');
 const banner = document.getElementById('banner');
 
-const filter = { query: '', tags: new Set(), mode: 'AND', open: false };
+// Kept only while the app is open, so the list always starts sorted A–Z.
+const filter = { query: '', expression: '', sort: 'az', open: false };
 let listScroll = 0;
 let editor = null; // state of the open edit form
 let busy = false;  // a bulk change or import is running
@@ -163,14 +164,23 @@ async function listScreen() {
       <input type="search" id="search" placeholder="Search titles" value="${esc(filter.query)}" autocomplete="off"></label>
     <details class="filter" ${filter.open ? 'open' : ''}>
       <summary>Filter by tag <span id="selected"></span></summary>
-      <fieldset class="mode"><legend class="sr">Match mode</legend>
-        <label><input type="radio" name="mode" value="AND" ${filter.mode === 'AND' ? 'checked' : ''}> All selected (AND)</label>
-        <label><input type="radio" name="mode" value="OR" ${filter.mode === 'OR' ? 'checked' : ''}> Any selected (OR)</label>
-      </fieldset>
+      <label><span class="sr">Tag filter</span>
+        <input type="text" id="expression" placeholder="(parve or dairy) and chocolate" value="${esc(filter.expression)}"
+          autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+      <div class="operators" role="group" aria-label="Add to the tag filter">
+        ${['and', 'or', 'not', '(', ')'].map((o) => `<button data-add="${o}">${o}</button>`).join('')}
+        <button data-remove aria-label="Delete the last item">⌫</button>
+      </div>
+      <p class="problem" id="problem" role="status"></p>
       <div class="tags" id="tagpanel"></div>
     </details>
     <div class="row">
       <span id="count" role="status"></span>
+      <label class="sort">Sort
+        <select id="sort">
+          ${[['az', 'A–Z'], ['newest', 'Newest first'], ['oldest', 'Oldest first']].map(([value, label]) =>
+            `<option value="${value}" ${filter.sort === value ? 'selected' : ''}>${label}</option>`).join('')}
+        </select></label>
       <button id="clear">Clear filters</button>
     </div>
     <div id="import"></div>
@@ -181,43 +191,51 @@ async function listScreen() {
   search.oninput = () => { filter.query = search.value; updateResults(); };
   const details = view.querySelector('details');
   details.ontoggle = () => { filter.open = details.open; };
-  view.querySelectorAll('input[name=mode]').forEach((input) => {
-    input.onchange = () => { filter.mode = input.value; updateResults(); };
-  });
-  view.querySelector('#tagpanel').onclick = (e) => {
-    const button = e.target.closest('button');
-    if (!button) return;
-    const { tag } = button.dataset;
-    if (!filter.tags.delete(tag)) filter.tags.add(tag);
-    button.setAttribute('aria-pressed', filter.tags.has(tag));
+  const expression = view.querySelector('#expression');
+  const setExpression = (text) => {
+    filter.expression = expression.value = text;
     updateResults();
   };
+  expression.oninput = () => setExpression(expression.value);
+  view.querySelector('.operators').onclick = (e) => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    setExpression(button.dataset.add
+      ? addToFilter(filter.expression, button.dataset.add, tagNames)
+      : removeLastFromFilter(filter.expression, tagNames));
+  };
+  view.querySelector('#tagpanel').onclick = (e) => {
+    const button = e.target.closest('button');
+    if (button) setExpression(addToFilter(filter.expression, button.dataset.tag, tagNames));
+  };
+  view.querySelector('#sort').onchange = (e) => { filter.sort = e.target.value; updateResults(); };
   view.querySelector('#clear').onclick = () => {
     filter.query = '';
-    filter.tags.clear();
+    filter.expression = '';
     listScreen();
   };
   await refreshList();
 }
 
 let recipes = [];
+let tagNames = [];
 
 /** Redraw everything on the list that depends on the data, keeping the search box. */
 async function refreshList() {
   recipes = await db.all('recipes');
   const tags = tagCounts(recipes);
-  // Forget selected tags that no longer exist (renamed or deleted).
-  for (const tag of filter.tags) if (!tags.some((t) => t.name === tag)) filter.tags.delete(tag);
+  tagNames = tags.map((t) => t.name);
   const panel = view.querySelector('#tagpanel');
   if (!panel) return;
   panel.innerHTML = tags.map((t) => `
-    <button class="chip" data-tag="${esc(t.name)}" aria-pressed="${filter.tags.has(t.name)}">${esc(t.name)} <small>${t.count}</small></button>`).join('');
+    <button class="chip" data-tag="${esc(t.name)}">${esc(t.name)} <small>${t.count}</small></button>`).join('');
   updateResults();
   renderImport();
 }
 
 function updateResults() {
-  const found = filterRecipes(recipes, filter);
+  const { match = null, error } = parseTagFilter(filter.expression, tagNames);
+  const found = filterRecipes(recipes, { query: filter.query, match, sort: filter.sort });
   view.querySelector('#results').innerHTML = found.map((r) => `
     <li><a href="#/recipe/${encodeURIComponent(r.id)}">
       <span class="title">${esc(r.title)}</span>
@@ -225,8 +243,9 @@ function updateResults() {
   view.querySelector('#count').textContent = found.length === recipes.length
     ? plural(recipes.length, 'recipe')
     : `${found.length} of ${plural(recipes.length, 'recipe')}`;
-  view.querySelector('#selected').textContent = filter.tags.size ? `(${filter.tags.size})` : '';
-  view.querySelector('#clear').hidden = !filter.query && !filter.tags.size;
+  view.querySelector('#problem').textContent = error ? `Tag filter not applied yet. ${error}` : '';
+  view.querySelector('#selected').textContent = error ? '(not applied)' : match ? '(on)' : '';
+  view.querySelector('#clear').hidden = !filter.query && !filter.expression;
 }
 
 // ---------- First-run import ----------
@@ -315,12 +334,14 @@ async function recipeScreen(id) {
         <button data-photo="${i}" aria-label="View photo ${i + 1} full size"><img data-path="${esc(p)}" alt=""></button>`).join('')}</div>` : ''}
     </article>`;
 
-  view.querySelector('article .tags').onclick = (e) => {
+  view.querySelector('article .tags').onclick = async (e) => {
     const button = e.target.closest('button');
     if (!button) return;
-    const name = tagCounts(recipes.length ? recipes : [recipe])
-      .find((t) => t.name.toLowerCase() === button.dataset.tag.toLowerCase())?.name ?? button.dataset.tag;
-    filter.tags.add(name);
+    const all = recipes.length ? recipes : await db.all('recipes');
+    const names = tagCounts(all).map((t) => t.name);
+    const tag = names.find((n) => n.toLowerCase() === button.dataset.tag.toLowerCase()) ?? button.dataset.tag;
+    // Narrow the filter to this tag, unless it is already exactly that.
+    if (filter.expression !== tag) filter.expression = addToFilter(filter.expression, tag, names);
     filter.open = true;
     listScroll = 0;
     location.hash = '#/';
@@ -612,6 +633,12 @@ async function recoverScreen() {
 function helpScreen() {
   view.innerHTML = `
     <header class="bar"><a class="button" href="#/">Back</a><h1>Help</h1></header>
+    <h2>Filtering by tag</h2>
+    <p>Type tags joined by <b>and</b>, <b>or</b> and <b>not</b>, or tap them in the list. For example:
+    <code>(parve or dairy) and chocolate</code>, or <code>chocolate and not dairy</code>. When you use
+    both “and” and “or”, add parentheses to show what goes together.</p>
+    <h2>Sorting</h2>
+    <p>“Newest” and “oldest” go by the date a recipe was added, not when it was last edited.</p>
     <h2>Sync</h2>
     <p>Changes are saved on this device first, then sent to the “Micchi's Recipes” folder in your
     Google Drive. Google sign-ins last about an hour; after that, tap “Sign in to sync”.</p>

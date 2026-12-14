@@ -95,11 +95,14 @@ textarea { resize: vertical; }
 .card summary .meta { display: block; }
 
 .filter summary { min-height: 44px; padding: .6rem 0; cursor: pointer; }
-.mode { border: 0; margin: 0 0 .5rem; padding: 0; display: flex; flex-wrap: wrap; gap: 1rem; }
-.mode label { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; }
+.operators { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0; }
+.operators button { min-width: 44px; }
+.problem { color: var(--danger); margin: .4rem 0; font-size: .9rem; }
+.problem:empty { margin: 0; }
+.sort { display: inline-flex; align-items: center; gap: .4rem; }
+.sort select { width: auto; }
 .tags { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0; }
 .chip { border-radius: 2rem; font-size: .9rem; }
-.chip[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
 .recipes, .taglist { list-style: none; padding: 0; margin: 0; }
 .recipes li { border-bottom: 1px solid var(--line); content-visibility: auto; contain-intrinsic-size: auto 65px; }

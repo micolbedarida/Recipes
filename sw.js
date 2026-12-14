@@ -3,7 +3,7 @@
 //
 // IMPORTANT: after changing any app file (including config.js),
 // increase VERSION or devices will keep the old copy.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `recipes-shell-${VERSION}`;
 const SHELL = [
   './', 'index.html', 'app.js', 'sync.js', 'db.js', 'logic.js', 'styles.css',

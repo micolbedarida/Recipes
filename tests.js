@@ -2,6 +2,7 @@
 // They use no storage and no network, so they cannot touch your recipes.
 import {
   nowIso, slugify, uniqueId, tagCounts, addTag, renameTag, deleteTag, filterRecipes,
+  parseTagFilter, addToFilter, removeLastFromFilter,
   planOutbox, decideMerge, renderMarkdown,
 } from './logic.js';
 
@@ -53,14 +54,62 @@ test('search is a case-insensitive title substring', () => {
   equal(titles(filterRecipes(book, { query: 'chocolate' })), []);
 });
 
-test('tag filter AND and OR', () => {
-  const tags = ['Vegetarian', 'Dessert'];
-  equal(titles(filterRecipes(book, { tags, mode: 'AND' })), ['apple crumble']);
-  equal(titles(filterRecipes(book, { tags, mode: 'OR' })), ['apple crumble', 'Brownies', 'Soup']);
+const names = ['Chocolate', 'Dairy', 'Dessert', 'Parve', 'Vegetarian', 'ready to video', 'Bread and butter', 'or'];
+const pick = (text) => {
+  const { match, error } = parseTagFilter(text, names);
+  if (error) throw new Error(error);
+  return titles(filterRecipes(book, { match }));
+};
+const problem = (text) => parseTagFilter(text, names).error ?? '';
+
+test('typed filter: and, or, not, parentheses', () => {
+  equal(pick('vegetarian and dessert'), ['apple crumble']);
+  equal(pick('Vegetarian OR Dessert'), ['apple crumble', 'Brownies', 'Soup']);
+  equal(pick('(vegetarian or chocolate) and dessert'), ['apple crumble', 'Brownies']);
+  equal(pick('dessert and not chocolate'), ['apple crumble']);
+  equal(pick('not (dessert or vegetarian)'), ['Brownies (photo)']);
+  equal(parseTagFilter('  ', names), { match: null });
+});
+
+test('typed filter: tag names with spaces or operator words', () => {
+  for (const text of ['ready to video or parve', 'bread and butter and parve', '“or” or "Dairy"']) equal(problem(text), '');
+});
+
+test('typed filter: mistakes give a message', () => {
+  const has = (text, part) => equal([text, problem(text).includes(part)], [text, true]);
+  has('parve or dairy and chocolate', 'parentheses');
+  has('(parve or dairy', '“)” is missing');
+  has('parve)', 'without a “(”');
+  has('parve and', 'isn’t finished');
+  has('and parve', 'missing before');
+  has('parve dairy', 'Put “and” or “or”');
+  has('choclate cake', 'No tag called “choclate cake”');
+});
+
+test('tapping builds a filter', () => {
+  const tap = (...pieces) => pieces.reduce((text, piece) => addToFilter(text, piece, names), '');
+  equal(tap('(', 'Parve', 'or', 'Dairy', ')', 'and', 'Chocolate'), '(Parve or Dairy) and Chocolate');
+  equal(tap('Parve', 'Chocolate'), 'Parve and Chocolate');
+  equal(tap('Parve', 'or', 'Dairy', 'Chocolate'), '(Parve or Dairy) and Chocolate');
+  equal(tap('Chocolate', 'not', 'Dairy'), 'Chocolate and not Dairy');
+  equal(removeLastFromFilter('Parve and ready to video', names), 'Parve and');
+  equal(removeLastFromFilter('Parve', names), '');
 });
 
 test('search and tags combine', () => {
-  equal(titles(filterRecipes(book, { query: 'so', tags: ['vegetarian'] })), ['Soup']);
+  const { match } = parseTagFilter('vegetarian', names);
+  equal(titles(filterRecipes(book, { query: 'so', match })), ['Soup']);
+});
+
+test('sort by date added, newest or oldest', () => {
+  const dated = [
+    recipe('B', [], { created: '2021-05-01T00:00:00Z', updated: '2026-01-01T00:00:00Z' }),
+    recipe('C', [], { created: '2023-05-01T00:00:00Z' }),
+    recipe('A', [], { created: '2021-05-01T00:00:00Z' }),
+  ];
+  equal(titles(filterRecipes(dated, { sort: 'oldest' })), ['A', 'B', 'C']);
+  equal(titles(filterRecipes(dated, { sort: 'newest' })), ['C', 'A', 'B']);
+  equal(titles(filterRecipes(dated, { sort: 'az' })), ['A', 'B', 'C']);
 });
 
 test('tag counts are alphabetical', () => {

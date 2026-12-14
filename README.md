@@ -134,7 +134,7 @@ python3 -m http.server 8000
 ```
 
 Then open <http://localhost:8000/> for the app, or <http://localhost:8000/tests.html> for the
-tests (slugify, AND/OR filtering, search, outbox order, tag rename/merge/delete, conflict
+tests (slugify, tag filters, sorting, search, outbox order, tag rename/merge/delete, conflict
 rule, Markdown).
 
 ## Files
