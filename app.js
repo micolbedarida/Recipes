@@ -152,6 +152,16 @@ banner.onclick = async (e) => {
   if ('keepAll' in button.dataset) await sync.keepMissing(all);
 };
 
+// ---------- Menu ----------
+
+// The ☰ menu closes when you tap elsewhere or press Escape.
+const closeMenu = (except) => {
+  const menu = view.querySelector('details.menu[open]');
+  if (menu && !menu.contains(except)) menu.open = false;
+};
+document.addEventListener('click', (e) => closeMenu(e.target));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+
 // ---------- List ----------
 
 async function listScreen() {
@@ -159,11 +169,15 @@ async function listScreen() {
     <header class="bar">
       <h1>Recipes</h1>
       <a class="button primary" href="#/new">Add recipe</a>
+      <details class="menu">
+        <summary class="button" aria-label="Menu">☰</summary>
+        <nav><a href="#/tags">Manage Tags</a><a href="#/help">Help</a></nav>
+      </details>
     </header>
     <label class="search"><span class="sr">Search titles</span>
       <input type="search" id="search" placeholder="Search titles" value="${esc(filter.query)}" autocomplete="off"></label>
     <details class="filter" ${filter.open ? 'open' : ''}>
-      <summary>Filter by tag <span id="selected"></span></summary>
+      <summary>Filter by tag<span id="selected"></span></summary>
       <label><span class="sr">Tag filter</span>
         <input type="text" id="expression" placeholder="(parve or dairy) and chocolate" value="${esc(filter.expression)}"
           autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
@@ -173,6 +187,7 @@ async function listScreen() {
       </div>
       <p class="problem" id="problem" role="status"></p>
       <div class="tags" id="tagpanel"></div>
+      <button class="primary show" id="show" hidden></button>
     </details>
     <div class="row">
       <span id="count" role="status"></span>
@@ -184,12 +199,11 @@ async function listScreen() {
       <button id="clear">Clear filters</button>
     </div>
     <div id="import"></div>
-    <ul class="recipes" id="results"></ul>
-    <nav class="row"><a class="button" href="#/tags">Tags</a><a class="button" href="#/recover">Old versions</a><a class="button" href="#/help">Help</a></nav>`;
+    <ul class="recipes" id="results"></ul>`;
 
   const search = view.querySelector('#search');
   search.oninput = () => { filter.query = search.value; updateResults(); };
-  const details = view.querySelector('details');
+  const details = view.querySelector('details.filter');
   details.ontoggle = () => { filter.open = details.open; };
   const expression = view.querySelector('#expression');
   const setExpression = (text) => {
@@ -207,6 +221,16 @@ async function listScreen() {
   view.querySelector('#tagpanel').onclick = (e) => {
     const button = e.target.closest('button');
     if (button) setExpression(addToFilter(filter.expression, button.dataset.tag, tagNames));
+  };
+  // Close the tag panel so only the matching recipes are left on screen.
+  const showResults = () => {
+    filter.open = details.open = false;
+    expression.blur(); // puts the phone keyboard away
+    window.scrollTo(0, 0);
+  };
+  view.querySelector('#show').onclick = showResults;
+  expression.onkeydown = (e) => {
+    if (e.key === 'Enter' && !parseTagFilter(filter.expression, tagNames).error) showResults();
   };
   view.querySelector('#sort').onchange = (e) => { filter.sort = e.target.value; updateResults(); };
   view.querySelector('#clear').onclick = () => {
@@ -244,7 +268,11 @@ function updateResults() {
     ? plural(recipes.length, 'recipe')
     : `${found.length} of ${plural(recipes.length, 'recipe')}`;
   view.querySelector('#problem').textContent = error ? `Tag filter not applied yet. ${error}` : '';
-  view.querySelector('#selected').textContent = error ? '(not applied)' : match ? '(on)' : '';
+  view.querySelector('#selected').textContent = error ? ' (not applied)' : match ? `: ${filter.expression}` : '';
+  const show = view.querySelector('#show');
+  show.hidden = !match && !error;
+  show.disabled = !!error;
+  show.textContent = error ? 'Finish the filter to show recipes' : `Show ${plural(found.length, 'recipe')}`;
   view.querySelector('#clear').hidden = !filter.query && !filter.expression;
 }
 
@@ -342,7 +370,7 @@ async function recipeScreen(id) {
     const tag = names.find((n) => n.toLowerCase() === button.dataset.tag.toLowerCase()) ?? button.dataset.tag;
     // Narrow the filter to this tag, unless it is already exactly that.
     if (filter.expression !== tag) filter.expression = addToFilter(filter.expression, tag, names);
-    filter.open = true;
+    filter.open = false;
     listScroll = 0;
     location.hash = '#/';
   };
@@ -543,7 +571,7 @@ async function tagsScreen() {
   const all = await db.all('recipes');
   const tags = tagCounts(all);
   view.innerHTML = `
-    <header class="bar"><a class="button" href="#/">Back</a><h1>Tags</h1></header>
+    <header class="bar"><a class="button" href="#/">Back</a><h1>Manage Tags</h1></header>
     <p role="status" id="progress"></p>
     <ul class="taglist">${tags.map((t) => `
       <li data-tag="${esc(t.name)}">

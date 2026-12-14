@@ -101,7 +101,7 @@ reopen it and try again. This is the part of the app that could only be tested o
 ### Conflicts
 
 If the same recipe was changed on two devices, the change made **last wins** (by the recipe's
-`updated` time). The other version is kept for **7 days** under **Old versions**, on the device
+`updated` time). The other version is kept for **7 days** under **Old versions** (linked from **Help**), on the device
 that noticed the clash, where you can restore it.
 
 ### Deleting
