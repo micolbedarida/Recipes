@@ -29,7 +29,7 @@ const lower = (s) => s.toLowerCase();
 const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' });
 
 /** [{name, count}] sorted alphabetically. Tags nobody uses simply don't appear. */
-export function tagCounts(recipes) {
+export function tagCounts(recipes, extras = []) {
   const counts = new Map(); // lower-case name -> {name, count}
   for (const r of recipes) {
     for (const tag of new Set(r.tags.map(lower))) {
@@ -37,6 +37,10 @@ export function tagCounts(recipes) {
       if (entry) entry.count++;
       else counts.set(tag, { name: r.tags.find((t) => lower(t) === tag), count: 1 });
     }
+  }
+  // Tags added on their own (no recipe uses them yet) show with a count of 0.
+  for (const name of extras) {
+    if (!counts.has(lower(name))) counts.set(lower(name), { name, count: 0 });
   }
   return [...counts.values()].sort((a, b) => byName(a.name, b.name));
 }
@@ -264,6 +268,8 @@ export function planOutbox(queue, op) {
       return { remove: seqs((e) => e.type === 'image' && e.path === op.path), add: op };
     case 'trash': // pending uploads for a deleted recipe are pointless
       return { remove: seqs((e) => e.id === op.id && (e.type === 'upsert' || e.type === 'image')), add: op };
+    case 'tags': // the saved list of extra tags: only the latest matters
+      return { remove: seqs((e) => e.type === 'tags'), add: op };
     default:
       throw new Error(`Unknown operation ${op.type}`);
   }

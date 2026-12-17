@@ -92,6 +92,19 @@ export async function deleteRecipe(id) {
   await afterLocalChange();
 }
 
+/** Tags added on their own, with no recipe using them yet. Kept in tags.json on Drive. */
+export async function extraTags() {
+  return (await db.get('meta', 'extraTags'))?.names ?? [];
+}
+
+export async function saveExtraTags(names) {
+  await db.tx(['meta', 'outbox'], async (s) => {
+    await s.meta.put({ names, updated: nowIso() }, 'extraTags');
+    await enqueue(s, { type: 'tags' });
+  });
+  await afterLocalChange();
+}
+
 /** Save recipes whose tags changed (from renameTag / deleteTag). */
 export async function saveTagChanges(changed, onProgress) {
   const updated = nowIso();
@@ -365,10 +378,13 @@ function multipart(metadata, blob) {
 const fileName = (path) => path.slice(path.indexOf('/') + 1);
 
 /** Drive id for a path such as "recipes/x.json", from the map or by name. */
+// recipes/x.json and images/x.jpg live in their folders; tags.json lives in the main folder.
+const parentOf = (path, folders) => folders[path.split('/')[0]] ?? folders.root;
+
 async function findFile(path, folders) {
   const known = await db.get('files', path);
   if (known) return known.driveId;
-  const parent = folders[path.split('/')[0]];
+  const parent = parentOf(path, folders);
   const found = await search(`name = ${quote(fileName(path))} and ${quote(parent)} in parents and trashed = false`);
   return found[0]?.id ?? null;
 }
@@ -378,7 +394,7 @@ async function upload(path, blob, folders) {
   const fields = 'uploadType=multipart&fields=id,modifiedTime';
   const create = () => drive(`${UPLOAD}?${fields}`, {
     method: 'POST',
-    ...multipart({ name: fileName(path), parents: [folders[path.split('/')[0]]] }, blob),
+    ...multipart({ name: fileName(path), parents: [parentOf(path, folders)] }, blob),
   });
   let response;
   try {
@@ -482,6 +498,24 @@ async function pull(folders) {
     emit(count % 25 === 0);
   });
 
+  // The list of extra tags (tags.json). Unsent local changes win; they are uploaded next.
+  let tagsChanged = false;
+  const tagFile = (await listFolder(folders.root)).get('tags.json');
+  if (tagFile) {
+    const seen = await db.get('files', 'tags.json');
+    const pending = (await db.all('outbox')).some((e) => e.type === 'tags');
+    if (!pending && seen?.modifiedTime !== tagFile.modifiedTime) {
+      const remote = await (await download(tagFile.id)).json().catch(() => null);
+      if (Array.isArray(remote?.tags) && remote.tags.every((t) => typeof t === 'string')) {
+        await db.tx(['meta', 'files'], async (s) => {
+          await s.meta.put({ names: remote.tags, updated: nowIso() }, 'extraTags');
+          await s.files.put({ driveId: tagFile.id, modifiedTime: tagFile.modifiedTime }, 'tags.json');
+        });
+        tagsChanged = true;
+      }
+    }
+  }
+
   // Keep the image map in step with Drive.
   await db.tx(['files'], async (s) => {
     for (const path of await s.files.keys()) {
@@ -501,7 +535,7 @@ async function pull(folders) {
     .map((r) => ({ id: r.id, title: r.title }));
   status.remoteEmpty = remoteRecipes.size === 0;
   status.notice = null;
-  emit(changed.length > 0);
+  emit(changed.length > 0 || tagsChanged);
 }
 
 /** Fetch every photo not yet on this device, so they work offline. */
@@ -536,7 +570,10 @@ async function cleanImages() {
 // ---------- Push ----------
 
 async function run(op, folders) {
-  if (op.type === 'upsert') {
+  if (op.type === 'tags') {
+    const names = (await db.get('meta', 'extraTags'))?.names ?? [];
+    await upload('tags.json', new Blob([JSON.stringify({ tags: names }, null, 2)], { type: 'application/json' }), folders);
+  } else if (op.type === 'upsert') {
     const recipe = await db.get('recipes', op.id);
     if (!recipe) return;
     const blob = new Blob([JSON.stringify(recipe, null, 2)], { type: 'application/json' });

@@ -266,7 +266,7 @@ let tagNames = [];
 /** Redraw everything on the list that depends on the data, keeping the search box. */
 async function refreshList() {
   recipes = await db.all('recipes');
-  const tags = tagCounts(recipes);
+  const tags = tagCounts(recipes, await sync.extraTags());
   tagNames = tags.map((t) => t.name);
   const panel = view.querySelector('#tagpanel');
   if (!panel) return;
@@ -405,7 +405,7 @@ async function recipeScreen(id) {
     </article>`;
 
   const allRecipes = await db.all('recipes');
-  let allTags = tagCounts(allRecipes).map((t) => t.name);
+  let allTags = tagCounts(allRecipes, await sync.extraTags()).map((t) => t.name);
   let shownTags = recipe.tags;
   const adder = view.querySelector('#tagadd');
   const input = view.querySelector('#newtag');
@@ -452,7 +452,7 @@ async function recipeScreen(id) {
       if (!adder.hidden) input.focus();
       return;
     }
-    const names = tagCounts(await db.all('recipes')).map((t) => t.name);
+    const names = tagCounts(await db.all('recipes'), await sync.extraTags()).map((t) => t.name);
     const tag = names.find((n) => n.toLowerCase() === button.dataset.tag.toLowerCase()) ?? button.dataset.tag;
     // Narrow the filter to this tag, unless it is already exactly that.
     if (filter.expression !== tag) filter.expression = addToFilter(filter.expression, tag, names);
@@ -504,7 +504,7 @@ async function editScreen(id) {
   const recipe = id ? await db.get('recipes', id) : null;
   if (id && !recipe) return notFound();
   const allRecipes = await db.all('recipes');
-  const allTags = tagCounts(allRecipes).map((t) => t.name);
+  const allTags = tagCounts(allRecipes, await sync.extraTags()).map((t) => t.name);
   editor = {
     hash: location.hash,
     title: recipe?.title ?? '',
@@ -727,9 +727,13 @@ async function editScreen(id) {
 
 async function tagsScreen() {
   const all = await db.all('recipes');
-  const tags = tagCounts(all);
+  const extras = await sync.extraTags();
+  const tags = tagCounts(all, extras);
+  const inExtras = (name) => extras.some((e) => e.toLowerCase() === name.toLowerCase());
+  const without = (name) => extras.filter((e) => e.toLowerCase() !== name.toLowerCase());
   view.innerHTML = `
     <header class="bar"><a class="button text" href="#/">Back</a><h1>Manage Tags</h1></header>
+    <button class="primary" id="addtag" type="button">Add tag</button>
     <p role="status" id="progress"></p>
     <ul class="taglist">${tags.map((t) => `
       <li data-tag="${esc(t.name)}">
@@ -743,19 +747,34 @@ async function tagsScreen() {
       <div class="row"><button value="cancel">Cancel</button><button value="ok" class="primary">Merge</button></div>
     </form></dialog>`;
 
-  const apply = async (changed, question) => {
-    if (!changed.length) return;
+  // nextExtras: the new list of unused-tag names, or null when it doesn't change.
+  const apply = async (changed, question, nextExtras = null) => {
+    if (!changed.length && !nextExtras) return;
     const warning = changed.length > 20 ? `Warning: this is a large change (more than 20 recipes).\n\n` : '';
-    if (!confirm(`${warning}${question}\n${plural(changed.length, 'recipe')} will change.`)) return;
+    const count = changed.length ? `\n${plural(changed.length, 'recipe')} will change.` : '';
+    if (!confirm(`${warning}${question}${count}`)) return;
     busy = true;
     const progress = view.querySelector('#progress');
     view.querySelectorAll('.taglist button').forEach((b) => { b.disabled = true; });
     try {
-      await sync.saveTagChanges(changed, (i, n) => { progress.textContent = `Updating ${n} recipes… (${i} of ${n})`; });
+      if (changed.length) {
+        await sync.saveTagChanges(changed, (i, n) => { progress.textContent = `Updating ${n} recipes… (${i} of ${n})`; });
+      }
+      if (nextExtras) await sync.saveExtraTags(nextExtras);
     } finally {
       busy = false;
       if (location.hash === '#/tags') await tagsScreen();
     }
+  };
+
+  view.querySelector('#addtag').onclick = async () => {
+    if (busy) return;
+    const name = prompt('Name of the new tag:')?.trim();
+    if (!name) return;
+    const existing = tags.find((t) => t.name.toLowerCase() === name.toLowerCase());
+    if (existing) return alert(`There is already a tag called “${existing.name}”.`);
+    await sync.saveExtraTags([...extras, name]);
+    if (location.hash === '#/tags') await tagsScreen();
   };
 
   view.querySelector('.taglist').onclick = async (e) => {
@@ -764,14 +783,16 @@ async function tagsScreen() {
     const { tag } = button.closest('li').dataset;
     const fresh = await db.all('recipes');
     if (button.dataset.do === 'delete') {
-      await apply(deleteTag(fresh, tag), `Delete the tag “${tag}”? The recipes are kept.`);
+      await apply(deleteTag(fresh, tag), `Delete the tag “${tag}”? The recipes are kept.`,
+        inExtras(tag) ? without(tag) : null);
     } else if (button.dataset.do === 'rename') {
       const name = prompt(`Rename “${tag}” to:`, tag)?.trim();
       if (!name || name === tag) return;
       const existing = tags.find((t) => t.name.toLowerCase() === name.toLowerCase() && t.name !== tag);
+      const renamed = inExtras(tag) ? (existing ? without(tag) : [...without(tag), name]) : null;
       await apply(renameTag(fresh, tag, name), existing
         ? `Merge “${tag}” into the existing tag “${existing.name}”?`
-        : `Rename “${tag}” to “${name}”?`);
+        : `Rename “${tag}” to “${name}”?`, renamed);
     } else {
       const dialog = view.querySelector('#merge');
       dialog.querySelector('select').innerHTML = tags.filter((t) => t.name !== tag)
@@ -780,7 +801,8 @@ async function tagsScreen() {
       dialog.onclose = async () => {
         if (dialog.returnValue !== 'ok') return;
         const target = dialog.querySelector('select').value;
-        await apply(renameTag(fresh, tag, target), `Merge “${tag}” into “${target}”?`);
+        await apply(renameTag(fresh, tag, target), `Merge “${tag}” into “${target}”?`,
+          inExtras(tag) ? without(tag) : null);
       };
       dialog.showModal();
     }

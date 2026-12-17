@@ -263,6 +263,16 @@ test('splitStructured gives null for text that is not in the structure', () => {
   equal(splitStructured('Intro\n**INGREDIENTS**\n**METHOD**\n**NOTES**\n**SOURCE**\n'), null);
 });
 
+test('saved extra tags show with 0 recipes, without duplicating used ones', () => {
+  const counts = tagCounts(book, ['Gluten free', 'dessert']);
+  equal(counts.find((t) => t.name === 'Gluten free'), { name: 'Gluten free', count: 0 });
+  equal(counts.filter((t) => t.name.toLowerCase() === 'dessert').length, 1);
+  equal(counts.find((t) => t.name === 'Dessert').count, 2);
+});
+test('outbox keeps only the latest tag list upload', () => {
+  equal(queueUp({ type: 'tags' }, { type: 'tags' }), ['tags:undefined']);
+});
+
 const failed = results.filter((r) => r.error);
 document.getElementById('summary').textContent = failed.length
   ? `${failed.length} of ${results.length} tests FAILED`
