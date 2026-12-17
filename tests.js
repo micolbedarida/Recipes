@@ -4,7 +4,7 @@ import {
   nowIso, slugify, uniqueId, tagCounts, addTag, renameTag, deleteTag, filterRecipes,
   parseTagFilter, addToFilter, removeLastFromFilter,
   filterUsesTag,
-  planOutbox, decideMerge, renderMarkdown,
+  planOutbox, decideMerge, renderMarkdown, splitStructured, buildStructured,
 } from './logic.js';
 
 const results = [];
@@ -231,6 +231,36 @@ test('markdown: HTML and unsafe links are escaped', () => {
   equal(renderMarkdown('<img src=x onerror=alert(1)>'), '<p>&lt;img src=x onerror=alert(1)&gt;</p>');
   equal(renderMarkdown('[a](javascript:alert(1))'), '<p>[a](javascript:alert(1))</p>');
   equal(renderMarkdown('![a](https://evil/x.png)').includes('<img'), false);
+});
+
+test('buildStructured adds bullets, numbers, italic groups and the Yields line', () => {
+  const body = buildStructured({
+    yields: 'for 2 quiches', ingredients: '9 eggs\nSalt\nFor quiche base:\n200g butter\nFlour',
+    method: 'Blind bake\nFill\nFor the topping:\nMix\nSpread', notes: 'Nice', source: '',
+  });
+  equal(body, '**INGREDIENTS**\nYields: for 2 quiches\n- 9 eggs\n- Salt\n\n*For quiche base:*\n- 200g butter\n- Flour\n\n'
+    + '**METHOD**\n1. Blind bake\n2. Fill\n\n*For the topping:*\n1. Mix\n2. Spread\n\n**NOTES**\nNice\n\n**SOURCE**\n');
+});
+test('buildStructured keeps all four headers when empty and does not double bullets', () => {
+  equal(buildStructured({}), '**INGREDIENTS**\n\n**METHOD**\n\n**NOTES**\n\n**SOURCE**\n');
+  equal(buildStructured({ ingredients: '- eggs\n* milk', method: '1. mix\n2) bake' }).includes('- eggs\n- milk'), true);
+  equal(buildStructured({ method: '1. mix\n2) bake' }).includes('1. mix\n2. bake'), true);
+});
+test('a step ending in a colon with an indented list under it stays a step', () => {
+  equal(buildStructured({ method: 'Assemble in this order:\n  - bread\n  - cheese' }),
+    '**INGREDIENTS**\n\n**METHOD**\n1. Assemble in this order:\n  - bread\n  - cheese\n\n**NOTES**\n\n**SOURCE**\n');
+});
+test('splitStructured and buildStructured round-trip a structured recipe', () => {
+  const body = '**INGREDIENTS**\nYields: Serves 8-10\n- 2 eggs\n\n*For dressing:*\n- Oil\n\n**METHOD**\n1. Whisk\n2. Pour\n\n**NOTES**\nTip one\n\nTip two\n\n**SOURCE**\nhttps://example.com\n';
+  const parts = splitStructured(body);
+  equal(parts.yields, 'Serves 8-10');
+  equal(parts.ingredients, '2 eggs\nFor dressing:\nOil');
+  equal(buildStructured(parts), body);
+});
+test('splitStructured gives null for text that is not in the structure', () => {
+  equal(splitStructured('Just some text'), null);
+  equal(splitStructured('**INGREDIENTS**\n- a\n**METHOD**\n1. b'), null);
+  equal(splitStructured('Intro\n**INGREDIENTS**\n**METHOD**\n**NOTES**\n**SOURCE**\n'), null);
 });
 
 const failed = results.filter((r) => r.error);

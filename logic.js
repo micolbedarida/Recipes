@@ -369,3 +369,76 @@ export function renderMarkdown(markdown) {
   closeLists();
   return html;
 }
+
+// ---------- Recipe structure (Recipe_Structure.md) ----------
+// A recipe body has four bold headers: INGREDIENTS, METHOD, NOTES, SOURCE. The edit screen
+// shows them as separate boxes (plus Yields) and builds the body text when the recipe is saved.
+
+const SECTION_NAMES = ['INGREDIENTS', 'METHOD', 'NOTES', 'SOURCE'];
+const isLabelText = (line) => /:\s*$/.test(line);
+const isIndented = (line) => /^\s+\S/.test(line);
+
+/** Splits a body that has all four headers, in order. Returns null for any other text. */
+export function splitStructured(markdown) {
+  const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n');
+  const at = [];
+  let from = 0;
+  for (const name of SECTION_NAMES) {
+    const i = lines.findIndex((l, n) => n >= from && l.trim() === `**${name}**`);
+    if (i < 0) return null;
+    at.push(i);
+    from = i + 1;
+  }
+  if (lines.slice(0, at[0]).some((l) => l.trim())) return null;
+  const part = (k) => lines.slice(at[k] + 1, k < 3 ? at[k + 1] : lines.length);
+  const trimBlank = (arr) => arr.join('\n').replace(/^\s*\n/, '').replace(/\s+$/, '');
+
+  let ingredients = part(0).filter((l) => l.trim());
+  let yields = '';
+  const y = ingredients[0]?.match(/^Yields:\s*(.*)$/);
+  if (y) { yields = y[1].trim(); ingredients = ingredients.slice(1); }
+  const showLabel = (l) => {
+    const m = l.match(/^\*([^*].*?)\*\s*$/);
+    return m ? (isLabelText(m[1]) ? m[1] : `${m[1]}:`) : null;
+  };
+  const ingredientsText = ingredients.map((l) => showLabel(l) ?? l.replace(/^- /, '')).join('\n');
+  const methodText = part(1).filter((l) => l.trim())
+    .map((l) => showLabel(l) ?? l.replace(/^\d+\.\s+/, '')).join('\n');
+  return {
+    yields, ingredients: ingredientsText, method: methodText,
+    notes: trimBlank(part(2)), source: trimBlank(part(3)),
+  };
+}
+
+/** Typed lines to list lines. numbered: 1. 2. 3. (restarting after each label), else bullets. */
+function formatList(text, numbered) {
+  const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n').filter((l) => l.trim());
+  const out = [];
+  let n = 0;
+  lines.forEach((raw, i) => {
+    if (isIndented(raw)) return out.push(raw.replace(/\s+$/, ''));
+    const line = raw.trim();
+    const next = lines[i + 1];
+    if (isLabelText(line) && !(next && isIndented(next))) {
+      if (out.length) out.push('');
+      out.push(`*${line}*`);
+      n = 0;
+      return;
+    }
+    const bare = line.replace(/^(\d+[.)]|[-*•])\s+/, '');
+    out.push(numbered ? `${++n}. ${bare}` : `- ${bare}`);
+  });
+  return out.join('\n');
+}
+
+/** The reverse of splitStructured: builds the body text from the separate boxes. */
+export function buildStructured({ yields = '', ingredients = '', method = '', notes = '', source = '' }) {
+  const y = String(yields).trim().replace(/^Yields:\s*/i, '');
+  const ing = [y ? `Yields: ${y}` : '', formatList(ingredients, false)].filter(Boolean).join('\n');
+  const clean = (t) => String(t ?? '').replace(/\r\n?/g, '\n').replace(/^\s*\n/, '').replace(/\s+$/, '');
+  const section = (name, content) => `**${name}**\n${content ? `${content}\n` : ''}`;
+  return [
+    section('INGREDIENTS', ing), section('METHOD', formatList(method, true)),
+    section('NOTES', clean(notes)), section('SOURCE', clean(source)),
+  ].join('\n');
+}

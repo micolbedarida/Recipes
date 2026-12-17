@@ -4,7 +4,7 @@
 import * as db from './db.js';
 import * as sync from './sync.js';
 import {
-  escapeHtml as esc, renderMarkdown, filterRecipes, tagCounts, addTag, renameTag,
+  escapeHtml as esc, renderMarkdown, splitStructured, buildStructured, filterRecipes, tagCounts, addTag, renameTag,
   deleteTag, uniqueId, nowIso, parseTagFilter, addToFilter, removeLastFromFilter,
   filterUsesTag,
 } from './logic.js';
@@ -482,7 +482,7 @@ function notFound() {
 
 // ---------- Add / edit ----------
 
-const snapshot = (e) => JSON.stringify([e.title, e.tags, e.body, e.images, e.added.length]);
+const snapshot = (e) => JSON.stringify([e.title, e.tags, e.body, e.fields, e.images, e.added.length]);
 const isDirty = () => Boolean(editor) && (snapshot(editor) !== editor.original || Boolean(editor.tagText.trim()));
 
 /** Buttons for the tags matching what was typed, plus one to create it as new. */
@@ -510,6 +510,9 @@ async function editScreen(id) {
     title: recipe?.title ?? '',
     tags: [...(recipe?.tags ?? [])],
     body: recipe?.body_markdown ?? '',
+    // Four boxes for new recipes and ones already in the agreed structure; any other old
+    // text keeps its single box so nothing gets rearranged.
+    fields: recipe && recipe.body_markdown.trim() ? splitStructured(recipe.body_markdown) : { yields: '', ingredients: '', method: '', notes: '', source: '' },
     images: [...(recipe?.images ?? [])],
     added: [], // {blob, url}
     tagText: '',
@@ -532,8 +535,16 @@ async function editScreen(id) {
         <input id="tag" autocomplete="off" autocapitalize="off" placeholder="Type a tag, then press Enter" enterkeyhint="done">
         <div class="tags" id="suggestions" aria-label="Matching tags"></div>
       </div>
+      ${state.fields ? `
+      <label>Yields <input id="f-yields" value="${esc(state.fields.yields)}" placeholder="e.g. Enough for 4 people (optional)" autocomplete="off"></label>
+      <label>Ingredients <textarea id="f-ingredients" rows="8">${esc(state.fields.ingredients)}</textarea></label>
+      <p class="meta">One ingredient per line. A line ending with a colon, like “For the dough:”, starts a new group. Bullets are added when you save.</p>
+      <label>Method <textarea id="f-method" rows="8">${esc(state.fields.method)}</textarea></label>
+      <p class="meta">One step per line. Numbers are added when you save. A colon at the end of a line starts a new group, and numbering starts again at 1.</p>
+      <label>Notes <textarea id="f-notes" rows="4">${esc(state.fields.notes)}</textarea></label>
+      <label>Source <textarea id="f-source" rows="2">${esc(state.fields.source)}</textarea></label>` : `
       <label>Text <textarea id="body" rows="16">${esc(state.body)}</textarea></label>
-      <p class="meta">**bold**, *italic*, lines starting with “- ” or “1. ” make lists, “## ” makes a heading.</p>
+      <p class="meta">**bold**, *italic*, lines starting with “- ” or “1. ” make lists, “## ” makes a heading.</p>`}
       <div class="field">
         <span>Photos</span>
         <div class="gallery" id="photos"></div>
@@ -544,9 +555,13 @@ async function editScreen(id) {
   const form = view.querySelector('form');
   const tagInput = view.querySelector('#tag');
   const title = view.querySelector('#title');
-  const body = view.querySelector('#body');
   title.oninput = () => { state.title = title.value; };
-  body.oninput = () => { state.body = body.value; };
+  const body = view.querySelector('#body');
+  if (body) body.oninput = () => { state.body = body.value; };
+  for (const key of ['yields', 'ingredients', 'method', 'notes', 'source']) {
+    const box = view.querySelector(`#f-${key}`);
+    if (box) box.oninput = () => { state.fields[key] = box.value; };
+  }
 
   const drawChips = () => {
     view.querySelector('#chips').innerHTML = state.tags.map((t, i) => `
@@ -636,10 +651,15 @@ async function editScreen(id) {
         path: `images/${newId}-${crypto.randomUUID().slice(0, 8)}.jpg`, blob: a.blob,
       }));
       const removedImages = (recipe?.images ?? []).filter((p) => !state.images.includes(p));
-      let text = state.body;
-      for (const path of removedImages) {
-        text = text.split(`![image](${path})`).join('').replace(/\n{3,}/g, '\n\n').trim();
-      }
+      const withoutRemoved = (t) => {
+        for (const path of removedImages) {
+          t = t.split(`![image](${path})`).join('').replace(/\n{3,}/g, '\n\n').trim();
+        }
+        return t;
+      };
+      const text = state.fields
+        ? buildStructured(Object.fromEntries(Object.entries(state.fields).map(([k, v]) => [k, withoutRemoved(v)])))
+        : withoutRemoved(state.body);
       await sync.saveRecipe({
         id: newId,
         title: state.title.trim(),
