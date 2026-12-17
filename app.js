@@ -738,10 +738,17 @@ async function tagsScreen() {
     <ul class="taglist">${tags.map((t) => `
       <li data-tag="${esc(t.name)}">
         <span><strong>${esc(t.name)}</strong> <span class="meta">${plural(t.count, 'recipe')}</span></span>
-        <span class="actions"><button data-do="rename">Rename</button>
+        <span class="actions"><button data-do="recipes">Recipes</button>
+        <button data-do="rename">Rename</button>
         <button data-do="merge">Merge into…</button>
         <button data-do="delete" class="text">Delete</button></span>
       </li>`).join('')}</ul>
+    <dialog id="pickrecipes"><form method="dialog">
+      <h2 id="prtitle"></h2>
+      <input type="search" id="prq" placeholder="Search recipes" aria-label="Search recipes" autocomplete="off">
+      <div id="prlist" role="group" aria-label="Recipes"></div>
+      <div class="row"><button value="cancel">Cancel</button><button value="ok" class="primary">Save</button></div>
+    </form></dialog>
     <dialog id="merge"><form method="dialog">
       <label>Merge into <select></select></label>
       <div class="row"><button value="cancel">Cancel</button><button value="ok" class="primary">Merge</button></div>
@@ -767,6 +774,55 @@ async function tagsScreen() {
     }
   };
 
+  /** Tick-list of recipes for one tag. Saving adds the tag to ticked recipes and removes it from the others. */
+  const chooseRecipes = async (tag) => {
+    const fresh = await db.all('recipes');
+    const has = (r) => r.tags.some((t) => t.toLowerCase() === tag.toLowerCase());
+    const ticked = new Set(fresh.filter(has).map((r) => r.id));
+    const sorted = [...fresh].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
+    const dialog = view.querySelector('#pickrecipes');
+    const search = dialog.querySelector('#prq');
+    const list = dialog.querySelector('#prlist');
+    dialog.querySelector('#prtitle').textContent = `Recipes with “${tag}”`;
+    search.value = '';
+    const draw = () => {
+      const q = search.value.trim().toLowerCase();
+      list.innerHTML = sorted.filter((r) => r.title.toLowerCase().includes(q)).map((r) => `
+        <label class="pick"><input type="checkbox" data-id="${esc(r.id)}" ${ticked.has(r.id) ? 'checked' : ''}>
+        <span>${esc(r.title)}</span></label>`).join('') || '<p class="meta">No recipes match.</p>';
+    };
+    search.oninput = draw;
+    search.onkeydown = (e) => { if (e.key === 'Enter') e.preventDefault(); };
+    list.onchange = (e) => {
+      const box = e.target.closest('input[type=checkbox]');
+      if (box) box.checked ? ticked.add(box.dataset.id) : ticked.delete(box.dataset.id);
+    };
+    draw();
+    dialog.returnValue = '';
+    dialog.onclose = async () => {
+      if (dialog.returnValue !== 'ok' || busy) return;
+      const latest = await db.all('recipes');
+      const changed = [];
+      for (const r of latest) {
+        if (ticked.has(r.id) && !has(r)) changed.push({ id: r.id, tags: [...r.tags, tag] });
+        else if (!ticked.has(r.id) && has(r)) {
+          changed.push({ id: r.id, tags: r.tags.filter((t) => t.toLowerCase() !== tag.toLowerCase()) });
+        }
+      }
+      if (!changed.length) return;
+      busy = true;
+      const progress = view.querySelector('#progress');
+      view.querySelectorAll('.taglist button, #addtag').forEach((b) => { b.disabled = true; });
+      try {
+        await sync.saveTagChanges(changed, (i, n) => { progress.textContent = `Updating ${n} recipes… (${i} of ${n})`; });
+      } finally {
+        busy = false;
+        if (location.hash === '#/tags') await tagsScreen();
+      }
+    };
+    dialog.showModal();
+  };
+
   view.querySelector('#addtag').onclick = async () => {
     if (busy) return;
     const name = prompt('Name of the new tag:')?.trim();
@@ -775,6 +831,7 @@ async function tagsScreen() {
     if (existing) return alert(`There is already a tag called “${existing.name}”.`);
     await sync.saveExtraTags([...extras, name]);
     if (location.hash === '#/tags') await tagsScreen();
+    await chooseRecipes(name); // optional: tick the recipes it applies to, or Cancel
   };
 
   view.querySelector('.taglist').onclick = async (e) => {
@@ -782,7 +839,9 @@ async function tagsScreen() {
     if (!button || busy) return;
     const { tag } = button.closest('li').dataset;
     const fresh = await db.all('recipes');
-    if (button.dataset.do === 'delete') {
+    if (button.dataset.do === 'recipes') {
+      await chooseRecipes(tag);
+    } else if (button.dataset.do === 'delete') {
       await apply(deleteTag(fresh, tag), `Delete the tag “${tag}”? The recipes are kept.`,
         inExtras(tag) ? without(tag) : null);
     } else if (button.dataset.do === 'rename') {

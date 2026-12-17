@@ -194,3 +194,8 @@ body::before {
 label.pick { display: flex; align-items: center; gap: .75rem; min-height: 44px; padding: 0 .25rem; cursor: pointer; }
 label.pick input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); flex: none; }
 .picker #pickdone { width: 100%; }
+
+/* Manage Tags: choose the recipes a tag applies to. */
+#pickrecipes { width: min(26rem, 94vw); }
+#pickrecipes h2 { font-size: 1.1rem; margin: 0 0 .6rem; }
+#prlist { max-height: 50vh; overflow-y: auto; margin: .5rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
