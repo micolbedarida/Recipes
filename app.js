@@ -534,6 +534,12 @@ async function editScreen(id) {
         <div class="tags" id="chips"></div>
         <input id="tag" autocomplete="off" autocapitalize="off" placeholder="Type a tag, then press Enter" enterkeyhint="done">
         <div class="tags" id="suggestions" aria-label="Matching tags"></div>
+        <details class="picker" id="picker">
+          <summary>Choose from all tags</summary>
+          <input type="search" id="pickq" placeholder="Search tags" autocomplete="off" aria-label="Search tags">
+          <div id="picklist" role="group" aria-label="All tags"></div>
+          <button type="button" class="primary" id="pickdone">Done</button>
+        </details>
       </div>
       ${state.fields ? `
       <label>Yields <input id="f-yields" value="${esc(state.fields.yields)}" placeholder="e.g. Enough for 4 people (optional)" autocomplete="off"></label>
@@ -563,9 +569,23 @@ async function editScreen(id) {
     if (box) box.oninput = () => { state.fields[key] = box.value; };
   }
 
-  const drawChips = () => {
+  let pickQuery = '';
+  const drawPicker = () => {
+    const has = (list, name) => list.some((t) => t.toLowerCase() === name.toLowerCase());
+    const everyTag = [...allTags, ...state.tags.filter((t) => !has(allTags, t))]
+      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    const q = pickQuery.trim().toLowerCase();
+    let html = everyTag.filter((t) => t.toLowerCase().includes(q)).map((t) => `
+      <label class="pick"><input type="checkbox" data-tag="${esc(t)}" ${has(state.tags, t) ? 'checked' : ''}> <span>${esc(t)}</span></label>`).join('');
+    if (q && !has(everyTag, pickQuery.trim())) {
+      html += `<button type="button" class="chip new" data-new="${esc(pickQuery.trim())}">+ Add new tag “${esc(pickQuery.trim())}”</button>`;
+    }
+    view.querySelector('#picklist').innerHTML = html || '<p class="meta">No tags match.</p>';
+  };
+  const drawChips = (keepPicker = false) => {
     view.querySelector('#chips').innerHTML = state.tags.map((t, i) => `
       <button type="button" class="chip" data-i="${i}" aria-label="Remove tag ${esc(t)}">${esc(t)} ×</button>`).join('');
+    if (!keepPicker) drawPicker();
   };
   const drawSuggestions = () => {
     view.querySelector('#suggestions').innerHTML = tagChoices(state.tagText, allTags, state.tags);
@@ -590,6 +610,28 @@ async function editScreen(id) {
     const button = e.target.closest('button');
     if (!button) return;
     state.tags = state.tags.filter((_, i) => i !== Number(button.dataset.i));
+    drawChips();
+    drawSuggestions();
+  };
+  const pickq = view.querySelector('#pickq');
+  pickq.oninput = () => { pickQuery = pickq.value; drawPicker(); };
+  pickq.onkeydown = (e) => { if (e.key === 'Enter') e.preventDefault(); };
+  view.querySelector('#pickdone').onclick = () => { view.querySelector('#picker').open = false; };
+  view.querySelector('#picklist').onchange = (e) => {
+    const box = e.target.closest('input[type=checkbox]');
+    if (!box) return;
+    const name = box.dataset.tag;
+    state.tags = box.checked
+      ? addTag(state.tags, name, allTags)
+      : state.tags.filter((t) => t.toLowerCase() !== name.toLowerCase());
+    drawChips(true);
+    drawSuggestions();
+  };
+  view.querySelector('#picklist').onclick = (e) => {
+    const button = e.target.closest('button[data-new]');
+    if (!button) return;
+    state.tags = addTag(state.tags, button.dataset.new, allTags);
+    pickQuery = pickq.value = '';
     drawChips();
     drawSuggestions();
   };

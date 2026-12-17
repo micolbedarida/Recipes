@@ -61,7 +61,7 @@ button:disabled { opacity: .5; }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 /* Buttons that look like links: Back, Edit, Delete, Clear filters. */
 button.text, .button.text { border: 0; background: none; color: var(--accent); padding-left: .5rem; padding-right: .5rem; }
-input:not([type=radio]):not([type=file]), textarea, select {
+input:not([type=radio]):not([type=file]):not([type=checkbox]), textarea, select {
   width: 100%;
   min-height: 44px;
   padding: .5rem .7rem;
@@ -186,3 +186,11 @@ body::before {
   z-index: 50;
   pointer-events: none;
 }
+
+/* Edit screen: tick-list of all tags. */
+.picker { margin-top: .5rem; }
+.picker summary { color: var(--accent); cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+#picklist { max-height: 16rem; overflow-y: auto; margin: .4rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+label.pick { display: flex; align-items: center; gap: .75rem; min-height: 44px; padding: 0 .25rem; cursor: pointer; }
+label.pick input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); flex: none; }
+.picker #pickdone { width: 100%; }
