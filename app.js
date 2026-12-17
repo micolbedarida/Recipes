@@ -332,7 +332,7 @@ function renderImport() {
     if (button) button.onclick = () => sync.signIn();
   } else if (kind === 'import') {
     box.innerHTML = `<div class="card"><h2>Import your recipes</h2>
-      <p>Your Drive folder is empty. Choose the <code>build/recipes</code> folder on your computer.
+      <p>Your Drive folder is empty. Choose the <code>original-import/recipes</code> folder on your computer.
       (Do this on a laptop: iPhone cannot pick folders.)</p>
       <label class="button primary">Choose folder<input type="file" webkitdirectory multiple class="sr"></label>
       <p role="status" id="progress"></p></div>`;
@@ -359,7 +359,7 @@ async function runImport(files) {
         images.set(`images/${name}`, new Blob([await file.arrayBuffer()], { type }));
       }
     }
-    if (!found.length) throw new Error('No recipe files found. Choose the build/recipes folder.');
+    if (!found.length) throw new Error('No recipe files found. Choose the original-import/recipes folder.');
     const bad = found.find((r) => !r.id || !r.title || !Array.isArray(r.tags) || !Array.isArray(r.images));
     if (bad) throw new Error('A file in that folder is not a recipe.');
     const lost = found.flatMap((r) => r.images).filter((p) => !images.has(p));

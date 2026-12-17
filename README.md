@@ -25,7 +25,7 @@ manifest.webmanifest  config.example.js  config.js (from step 3)
 icons/  fonts/  privacy.html  README.md  tests.html  tests.js
 ```
 
-**Never upload** `build/`, `Recipes_Export.enex`, `convert/` or `SPEC.md`. They hold your
+**Never upload** `original-import/`, `Recipes_Export.enex`, `convert/` or `SPEC.md`. They hold your
 recipes. `.gitignore` excludes them if you use `git`, but **not** if you drag files into the
 GitHub website, so pick the files yourself there.
 
@@ -72,7 +72,7 @@ addresses you authorised. The app needs no API key and no client secret.
 
 1. Open your app's address and press **Sign in with Google**.
 2. The app creates the Drive folder, finds it empty and offers the import.
-3. Press **Choose folder** and select `build/recipes` inside your project folder.
+3. Press **Choose folder** and select `original-import/recipes` inside your project folder.
    Your browser may say it will "upload" the files: they are read by the page and sent only
    to your Drive.
 4. Keep the tab open until the status at the top says **Synced**.
@@ -148,3 +148,11 @@ rule, Markdown).
 | `sw.js` | Keeps the app files for offline use |
 
 The optional `index.json` in Drive is not generated: the app lists the recipe files directly.
+
+## The `original-import` folder is not the current version
+
+`original-import/` (called `build/` until 2026-12-17) holds the recipes as they were when first
+converted from `Recipes_Export.enex`. The app imports them into Drive once. After that, **Google
+Drive is the current version**: edits, new recipes, tag changes and photos go to Drive and are never
+copied back, so the files in `original-import/`, including `recipes/index.json`, go out of date.
+The app does not read this folder again. Keep it as the untouched starting point.

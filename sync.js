@@ -107,7 +107,7 @@ export async function saveTagChanges(changed, onProgress) {
   await afterLocalChange();
 }
 
-/** First-run import from the build/recipes folder. Skips ids already here. */
+/** First-run import from the original-import/recipes folder. Skips ids already here. */
 export async function importRecipes(recipes, images, onProgress) {
   let added = 0;
   for (const [i, recipe] of recipes.entries()) {
