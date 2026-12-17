@@ -174,3 +174,15 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 @media (hover: hover) {
   .addwrap:hover .addlabel, .addwrap:focus-within .addlabel { display: inline; }
 }
+
+/* iPhone: a solid white strip behind the clock and battery, so recipes scrolling
+   past don't show through it as a blur. */
+body::before {
+  content: '';
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: env(safe-area-inset-top);
+  background: var(--bg);
+  z-index: 50;
+  pointer-events: none;
+}
