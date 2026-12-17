@@ -166,3 +166,11 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 #viewer .prev { left: .5rem; top: 50%; font-size: 1.6rem; }
 #viewer .next { right: .5rem; top: 50%; font-size: 1.6rem; }
 #viewer .count { position: absolute; bottom: max(1rem, env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center; }
+
+/* Add recipe: a square plus button; the words appear beside it on hover (laptops). */
+.addwrap { display: flex; align-items: center; gap: .75rem; margin-bottom: .75rem; }
+.button.add { width: 48px; height: 48px; padding: 0; font-size: 2rem; font-weight: 300; line-height: 1; }
+.addlabel { display: none; color: var(--accent); }
+@media (hover: hover) {
+  .addwrap:hover .addlabel, .addwrap:focus-within .addlabel { display: inline; }
+}

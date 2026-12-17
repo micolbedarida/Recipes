@@ -183,7 +183,7 @@ async function listScreen() {
         <nav><a href="#/tags">Manage Tags</a><a href="#/help">Help</a></nav>
       </details>
     </header>
-    <a class="button primary" href="#/new">Add recipe</a>
+    <div class="addwrap"><a class="button primary add" href="#/new" aria-label="Add recipe">+</a><span class="addlabel" aria-hidden="true">Add recipe</span></div>
     <label class="search"><span class="sr">Search titles</span>
       <input type="search" id="search" placeholder="Search titles" value="${esc(filter.query)}" autocomplete="off"></label>
     <div class="tags" id="offers" role="group" aria-label="Matching tags"></div>
