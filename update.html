@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- One-off page: nothing links to it, and it is deleted after use. -->
+  <meta name="robots" content="noindex">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self';
+    script-src 'self' https://accounts.google.com/gsi/client;
+    connect-src 'self' https://www.googleapis.com https://accounts.google.com/gsi/;
+    frame-src https://accounts.google.com/gsi/;
+    style-src 'self' https://accounts.google.com/gsi/style;
+    img-src 'self' data: blob:;
+    object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Update recipes from a folder</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main>
+    <h1>Update recipes from a folder</h1>
+    <p><a href="./">Back to Recipes</a></p>
+
+    <h2>1. Sync first</h2>
+    <p id="sync" role="status"></p>
+    <button type="button" id="signin" hidden>Sign in to sync</button>
+
+    <h2>2. Choose your amended folder</h2>
+    <p class="meta">Pick the folder that contains <code>recipes</code> (for example <code>Micchi_s Recipes</code>).
+    The files are read on this computer and only the recipes you confirm are saved.</p>
+    <label class="button">Choose folder
+      <input type="file" id="folder" webkitdirectory multiple class="sr" disabled></label>
+    <p id="chosen" class="meta"></p>
+
+    <div id="report" hidden>
+      <h2>3. Check and confirm</h2>
+      <div id="summary"></div>
+      <fieldset id="options"></fieldset>
+      <button type="button" class="primary" id="apply"></button>
+    </div>
+    <p id="progress" role="status"></p>
+  </main>
+  <script src="config.js"></script>
+  <script type="module" src="update.js"></script>
+</body>
+</html>
