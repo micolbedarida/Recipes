@@ -3,7 +3,7 @@
 
 import * as db from './db.js';
 import * as sync from './sync.js';
-import { assistantScreen } from './assistant.js';
+import { assistantScreen } from './AI_assistant.js';
 import {
   escapeHtml as esc, renderMarkdown, splitStructured, buildStructured, filterRecipes, tagCounts, addTag, renameTag,
   deleteTag, uniqueId, nowIso, parseTagFilter, addToFilter, removeLastFromFilter,
