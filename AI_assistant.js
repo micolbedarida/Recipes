@@ -306,6 +306,12 @@ export async function assistantScreen(view, { resizePhoto }) {
           <div class="tags" id="d-chips"></div>
           <input id="d-tag" autocomplete="off" autocapitalize="off" placeholder="Type a tag, then press Enter" enterkeyhint="done">
           <div class="tags" id="d-sugg" aria-label="Matching tags"></div>
+          <details class="picker" id="d-picker">
+            <summary>Choose from all tags</summary>
+            <input type="search" id="d-pickq" placeholder="Search tags" autocomplete="off" aria-label="Search tags">
+            <div id="d-picklist" role="group" aria-label="All tags"></div>
+            <button type="button" class="primary" id="d-pickdone">Done</button>
+          </details>
         </div>
         <label>Yields <input id="d-yields" value="${esc(d.yields ?? '')}" placeholder="e.g. Enough for 4 people (optional)" autocomplete="off"></label>
         ${box('ingredients', 'Ingredients')}
@@ -323,7 +329,21 @@ export async function assistantScreen(view, { resizePhoto }) {
     const chips = draftBox.querySelector('#d-chips');
     const sugg = draftBox.querySelector('#d-sugg');
     const tagInput = draftBox.querySelector('#d-tag');
-    const drawTags = () => {
+    const picklist = draftBox.querySelector('#d-picklist');
+    const pickq = draftBox.querySelector('#d-pickq');
+    let pickQuery = '';
+    const has = (list, name) => list.some((t) => t.toLowerCase() === name.toLowerCase());
+    const drawPicker = () => {
+      const every = [...allTags, ...d.tags.filter((t) => !has(allTags, t))]
+        .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+      const q = pickQuery.trim().toLowerCase();
+      let html = every.filter((t) => t.toLowerCase().includes(q)).map((t) => `
+        <label class="pick"><input type="checkbox" data-tag="${esc(t)}" ${has(d.tags, t) ? 'checked' : ''}> <span>${esc(t)}</span></label>`).join('');
+      if (q && !has(every, pickQuery.trim())) html += `<button type="button" class="chip new" data-new="${esc(pickQuery.trim())}">+ Add new tag “${esc(pickQuery.trim())}”</button>`;
+      picklist.innerHTML = html || '<p class="meta">No tags match.</p>';
+    };
+    const drawTags = (keepPicker = false) => {
+      if (!keepPicker) drawPicker();
       chips.innerHTML = d.tags.map((t, i) => `<button type="button" class="chip" data-i="${i}" aria-label="Remove tag ${esc(t)}">${esc(t)} ×</button>`).join('');
       const q = tagText.trim().toLowerCase();
       const left = allTags.filter((t) => !d.tags.some((x) => x.toLowerCase() === t.toLowerCase()) && q && t.toLowerCase().includes(q)).slice(0, 8);
@@ -347,6 +367,23 @@ export async function assistantScreen(view, { resizePhoto }) {
       if (tagText.includes(',')) tagText.split(',').forEach(commit); else drawTags();
     };
     tagInput.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); commit(tagInput.value); } };
+    pickq.oninput = () => { pickQuery = pickq.value; drawPicker(); };
+    pickq.onkeydown = (e) => { if (e.key === 'Enter') e.preventDefault(); };
+    draftBox.querySelector('#d-pickdone').onclick = () => { draftBox.querySelector('#d-picker').open = false; };
+    picklist.onchange = (e) => {
+      const b = e.target.closest('input[type=checkbox]');
+      if (!b) return;
+      const name = b.dataset.tag;
+      d.tags = b.checked ? addTag(d.tags, name, allTags) : d.tags.filter((t) => t.toLowerCase() !== name.toLowerCase());
+      touched(); drawTags(true);
+    };
+    picklist.onclick = (e) => {
+      const b = e.target.closest('button[data-new]');
+      if (!b) return;
+      d.tags = addTag(d.tags, b.dataset.new, allTags);
+      pickQuery = pickq.value = '';
+      touched(); drawTags();
+    };
     drawTags();
 
     for (const [id, key] of [['d-title', 'title'], ['d-yields', 'yields'], ['d-ingredients', 'ingredients'], ['d-method', 'method'], ['d-notes', 'notes'], ['d-source', 'source']]) {
