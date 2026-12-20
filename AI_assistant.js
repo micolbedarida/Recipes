@@ -34,6 +34,7 @@ const FIELDS = ['yields', 'ingredients', 'method', 'notes', 'source'];
 
 // Kept while the app is open, so leaving the screen does not lose the conversation.
 let convo = { api: [], log: [], draft: null };
+let savedNotice = null; // {id, title}: the last recipe saved from the assistant, shown until the next chat starts
 
 const keyOf = async () => (await db.get('meta', 'anthropicKey')) || '';
 
@@ -221,6 +222,7 @@ export async function assistantScreen(view, { resizePhoto }) {
       <a class="button text" href="#/">Back</a><h1>AI assistant</h1>
       <button class="text" id="reset" type="button">New chat</button>
     </header>
+    <div id="notice"></div>
     <div id="chat" class="chat" aria-live="polite"></div>
     <div id="draft"></div>
     ${key ? `
@@ -245,7 +247,7 @@ export async function assistantScreen(view, { resizePhoto }) {
       <p class="meta">Higher effort thinks for longer: slower and it costs more. Low is usually enough for recipes.</p>
       <label>My extra instructions
         <textarea id="s-extra" rows="4" maxlength="2000" placeholder="e.g. Always tag savoury dishes as Dinner. Use cups, not grams.">${esc(settings.extra)}</textarea></label>
-      <p class="meta">Added on top of the built-in rules; if they clash, yours win. Saved on this device only.</p>
+      <p class="meta">Added on top of the built-in rules; if they clash, yours win. For this chat only: cleared when you save a recipe or start a new chat.</p>
     </details>
     <details class="card" ${key ? '' : 'open'}>
       <summary>API key${key ? ' (saved on this device)' : ' (needed once)'}</summary>
@@ -274,9 +276,34 @@ export async function assistantScreen(view, { resizePhoto }) {
 
   // The draft is an editable form with the same boxes as the edit screen. What the owner types
   // goes straight into convo.draft, so Save stores exactly what is on screen.
-  const allTags = tagCounts(await db.all('recipes'), await sync.extraTags()).map((t) => t.name);
+  let allTags = tagCounts(await db.all('recipes'), await sync.extraTags()).map((t) => t.name);
   let drawn = {}; // what is on screen now; an unchanged draft is not redrawn, so typing is never interrupted
   const rowsFor = (text) => Math.min(20, Math.max(3, String(text ?? '').split('\n').length + 1));
+
+  const noticeBox = view.querySelector('#notice');
+  const drawNotice = () => {
+    noticeBox.innerHTML = savedNotice
+      ? `<p class="card saved">Saved “${esc(savedNotice.title)}”. <a href="#/recipe/${encodeURIComponent(savedNotice.id)}">Open recipe</a></p>`
+      : '';
+  };
+
+  // A fresh start: chat, draft, photos, typed text and the one-chat extra instructions are cleared.
+  // Model and effort stay as the owner set them.
+  const clearChat = async () => {
+    convo = { api: [], log: [], draft: null };
+    settings.extra = '';
+    await db.put('meta', { ...settings }, 'assistantSettings');
+    const extra = view.querySelector('#s-extra');
+    if (extra) extra.value = '';
+    const msgBox = view.querySelector('#msg');
+    if (msgBox) msgBox.value = '';
+    attached.forEach((a) => URL.revokeObjectURL(a.url));
+    attached = [];
+    const shotBox = view.querySelector('#shots');
+    if (shotBox) shotBox.innerHTML = '';
+    allTags = tagCounts(await db.all('recipes'), await sync.extraTags()).map((t) => t.name);
+    drawChat(); drawDraft(); drawNotice();
+  };
 
   const drawDraft = () => {
     const d = convo.draft;
@@ -394,15 +421,13 @@ export async function assistantScreen(view, { resizePhoto }) {
       commit(tagInput.value); // a tag typed but not yet confirmed is kept
       save.disabled = true;
       try {
-        d.savedId = await saveDraft(d);
-        d.saved = true;
-        convo.api.push({ role: 'user', content: 'The owner pressed Save. The draft is now saved.' });
-        convo.api.push({ role: 'assistant', content: 'Understood, it is saved.' });
+        const id = await saveDraft(d);
+        savedNotice = { id, title: d.title };
+        await clearChat();
       } catch (error) {
         save.disabled = false;
         alert(`Could not save: ${error.message}`);
       }
-      drawDraft();
     };
     draftBox.querySelector('#discard').onclick = () => {
       if (d.edited && !confirm('Discard this draft and your edits?')) return;
@@ -461,11 +486,12 @@ export async function assistantScreen(view, { resizePhoto }) {
 
   drawChat();
   drawDraft();
+  drawNotice();
 
   view.querySelector('#reset').onclick = () => {
-    if ((convo.log.length || convo.draft) && !confirm('Start a new chat? The current chat and unsaved draft will be cleared.')) return;
-    convo = { api: [], log: [], draft: null };
-    drawChat(); drawDraft();
+    if ((convo.log.length || convo.draft) && !confirm('Start a new chat? The current chat, unsaved draft and extra instructions will be cleared.')) return;
+    savedNotice = null;
+    clearChat();
   };
 
   // Settings: saved on this device as soon as they change.
@@ -528,6 +554,8 @@ export async function assistantScreen(view, { resizePhoto }) {
     e.preventDefault();
     if (busy) return;
     recognizer?.stop();
+    savedNotice = null;
+    drawNotice();
     const text = msg.value.trim();
     if (!text && !attached.length) return;
     const files = attached.map((a) => a.blob);
