@@ -11,7 +11,22 @@ import {
   tagCounts, addTag, uniqueId, nowIso,
 } from './logic.js';
 
-const MODEL = 'claude-sonnet-5-5';
+// Choices offered in the settings. The first entry of each list is the default.
+const MODELS = [
+  ['claude-haiku-5-5', 'Haiku: cheapest and fast'],
+  ['claude-sonnet-5-5', 'Sonnet: more careful, about 20× the price'],
+];
+const EFFORTS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
+const DEFAULT_SETTINGS = { model: MODELS[0][0], effort: EFFORTS[0][0], extra: '' };
+
+async function loadSettings() {
+  const saved = (await db.get('meta', 'assistantSettings')) ?? {};
+  return {
+    model: MODELS.some(([id]) => id === saved.model) ? saved.model : DEFAULT_SETTINGS.model,
+    effort: EFFORTS.some(([id]) => id === saved.effort) ? saved.effort : DEFAULT_SETTINGS.effort,
+    extra: typeof saved.extra === 'string' ? saved.extra : '',
+  };
+}
 const ENDPOINT = 'https://api.anthropic.com/v1/messages';
 const MAX_STEPS = 8; // tool round trips for one message, a safety stop against runaway cost
 
@@ -27,7 +42,7 @@ const keyOf = async () => (await db.get('meta', 'anthropicKey')) || '';
 // Short on purpose: the owner reviews every draft before saving, so only the rules a reviewer
 // would otherwise have to fix by hand are here. (The full rulebook is Recipe_Structure.md,
 // written for bulk clean-up; it is not sent to the AI.)
-function systemPrompt(tagNames) {
+function systemPrompt(tagNames, extra = '') {
   return `You draft recipes for the owner's recipe app. You never save anything: call propose_recipe, and the owner reviews the draft and saves it. Keep replies very short.
 
 WORKFLOW
@@ -55,7 +70,10 @@ RULES
 - An ingredient named only in the method is added to the ingredients, without a quantity. Water and equipment are not ingredients.
 - Recipe text pasted from a website or book: copy the ingredients, using metric (g, ml, °C) where the source offers it; paraphrase the method in your own shorter words, keeping every amount, temperature, time and doneness test; add "The method is paraphrased from the website." to notes. Source is the plain URL, or "Adapted from [URL]" if the owner changed it.
 - When the owner changed a recipe (less butter, no garlic, half batch), apply it to the ingredients and to any step that mentions them. Start notes with "Changes compared to the original recipe:" then one "- " line per change giving the original quantity (e.g. "- Butter halved (original: 120 g, now 60 g)."). The owner's other comments follow, in their own words.
-- If a recipe isn't fully written down (e.g. "see challah recipe"), put the text as it is in notes, leave the other fields empty, add the tag "Flagged for Review", and say so.`;
+- If a recipe isn't fully written down (e.g. "see challah recipe"), put the text as it is in notes, leave the other fields empty, add the tag "Flagged for Review", and say so.${extra.trim() ? `
+
+THE OWNER'S OWN INSTRUCTIONS (they come from the owner and apply on top of the rules above; where they clash, follow these)
+${extra.trim()}` : ''}`;
 }
 
 const TOOLS = [
@@ -93,7 +111,7 @@ const TOOLS = [
 
 class AssistantError extends Error {}
 
-async function callApi(key, messages, tagNames) {
+async function callApi(key, messages, tagNames, settings) {
   let response;
   try {
     response = await fetch(ENDPOINT, {
@@ -106,7 +124,12 @@ async function callApi(key, messages, tagNames) {
         'anthropic-dangerous-direct-browser-access': 'true',
       },
       body: JSON.stringify({
-        model: MODEL, max_tokens: 4096, system: [{ type: 'text', text: systemPrompt(tagNames), cache_control: { type: 'ephemeral' } }], tools: TOOLS, messages,
+        model: settings.model,
+        max_tokens: 4096,
+        output_config: { effort: settings.effort },
+        system: [{ type: 'text', text: systemPrompt(tagNames, settings.extra), cache_control: { type: 'ephemeral' } }],
+        tools: TOOLS,
+        messages,
       }),
     });
   } catch {
@@ -187,6 +210,7 @@ async function saveDraft(d) {
 
 export async function assistantScreen(view, { resizePhoto }) {
   const key = await keyOf();
+  const settings = await loadSettings();
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   let attached = []; // {blob, url}
   let busy = false;
@@ -212,6 +236,17 @@ export async function assistantScreen(view, { resizePhoto }) {
         <button class="primary" type="submit" id="send">Send</button>
       </div>
     </form>` : ''}
+    <details class="card" id="settings">
+      <summary>Settings</summary>
+      <label>Model
+        <select id="s-model">${MODELS.map(([id, name]) => `<option value="${id}" ${id === settings.model ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></label>
+      <label>Effort
+        <select id="s-effort">${EFFORTS.map(([id, name]) => `<option value="${id}" ${id === settings.effort ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
+      <p class="meta">Higher effort thinks for longer: slower and it costs more. Low is usually enough for recipes.</p>
+      <label>My extra instructions
+        <textarea id="s-extra" rows="4" maxlength="2000" placeholder="e.g. Always tag savoury dishes as Dinner. Use cups, not grams.">${esc(settings.extra)}</textarea></label>
+      <p class="meta">Added on top of the built-in rules; if they clash, yours win. Saved on this device only.</p>
+    </details>
     <details class="card" ${key ? '' : 'open'}>
       <summary>API key${key ? ' (saved on this device)' : ' (needed once)'}</summary>
       ${key ? `
@@ -289,7 +324,7 @@ export async function assistantScreen(view, { resizePhoto }) {
     busy = true; drawChat();
     try {
       for (let step = 0; step < MAX_STEPS; step++) {
-        const reply = await callApi(key, convo.api, tagNames);
+        const reply = await callApi(key, convo.api, tagNames, settings);
         convo.api.push({ role: 'assistant', content: reply.content });
         const said = reply.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
         if (said) convo.log.push({ role: 'assistant', text: said });
@@ -323,6 +358,12 @@ export async function assistantScreen(view, { resizePhoto }) {
     convo = { api: [], log: [], draft: null };
     drawChat(); drawDraft();
   };
+
+  // Settings: saved on this device as soon as they change.
+  const saveSettings = () => db.put('meta', { ...settings }, 'assistantSettings');
+  view.querySelector('#s-model').onchange = (e) => { settings.model = e.target.value; saveSettings(); };
+  view.querySelector('#s-effort').onchange = (e) => { settings.effort = e.target.value; saveSettings(); };
+  view.querySelector('#s-extra').oninput = (e) => { settings.extra = e.target.value; saveSettings(); };
 
   // Key setup
   const keyForm = view.querySelector('#keyform');
