@@ -1,8 +1,9 @@
 // Screens and user interaction. Routes live in the URL hash:
-//   #/  #/recipe/<id>  #/new  #/edit/<id>  #/tags  #/recover  #/help
+//   #/  #/recipe/<id>  #/new  #/edit/<id>  #/tags  #/recover  #/help  #/assistant
 
 import * as db from './db.js';
 import * as sync from './sync.js';
+import { assistantScreen } from './assistant.js';
 import {
   escapeHtml as esc, renderMarkdown, splitStructured, buildStructured, filterRecipes, tagCounts, addTag, renameTag,
   deleteTag, uniqueId, nowIso, parseTagFilter, addToFilter, removeLastFromFilter,
@@ -180,7 +181,7 @@ async function listScreen() {
       </div>
       <details class="menu">
         <summary class="button" aria-label="Menu">☰</summary>
-        <nav><a href="#/tags">Manage Tags</a><a href="#/help">Help</a></nav>
+        <nav><a href="#/assistant">AI assistant</a><a href="#/tags">Manage Tags</a><a href="#/help">Help</a></nav>
       </details>
     </header>
     <div class="addwrap"><a class="button primary add" href="#/new" aria-label="Add recipe">+</a><span class="addlabel" aria-hidden="true">Add recipe</span></div>
@@ -946,6 +947,7 @@ async function route() {
   else if (screen === 'tags') await tagsScreen();
   else if (screen === 'recover') await recoverScreen();
   else if (screen === 'help') helpScreen();
+  else if (screen === 'assistant') await assistantScreen(view, { resizePhoto });
   else await listScreen();
   window.scrollTo(0, screen ? 0 : listScroll);
 }

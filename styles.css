@@ -199,3 +199,14 @@ label.pick input { width: 22px; height: 22px; margin: 0; accent-color: var(--acc
 #pickrecipes { width: min(26rem, 94vw); }
 #pickrecipes h2 { font-size: 1.1rem; margin: 0 0 .6rem; }
 #prlist { max-height: 50vh; overflow-y: auto; margin: .5rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+
+/* AI assistant */
+.chat { display: flex; flex-direction: column; gap: .5rem; margin: .5rem 0 1rem; }
+.bubble { max-width: 90%; padding: .55rem .8rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.bubble.user { align-self: flex-end; background: var(--tint); border-color: var(--accent); }
+.bubble.assistant { align-self: flex-start; }
+.bubble.error { color: var(--accent); }
+.draft { border: 1px solid var(--line); border-radius: var(--radius); padding: .8rem 1rem; }
+.draft h2 { margin-top: .25rem; }
+.ask textarea { width: 100%; }
+#mic[aria-pressed=true] { color: var(--accent); border-color: var(--accent); background: var(--tint); }

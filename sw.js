@@ -3,10 +3,10 @@
 //
 // IMPORTANT: after changing any app file (including config.js),
 // increase VERSION or devices will keep the old copy.
-const VERSION = 'v12';
+const VERSION = 'v13';
 const CACHE = `recipes-shell-${VERSION}`;
 const SHELL = [
-  './', 'index.html', 'app.js', 'sync.js', 'db.js', 'logic.js', 'styles.css',
+  './', 'index.html', 'app.js', 'assistant.js', 'sync.js', 'db.js', 'logic.js', 'styles.css',
   'manifest.webmanifest', 'fonts/Lora-Regular.woff2', 'fonts/Lora-OFL.txt', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <!-- Only Google's sign-in script and the Drive API may be contacted. -->
+  <!-- Only Google's sign-in script, the Drive API and the Anthropic API may be contacted. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self';
     script-src 'self' https://accounts.google.com/gsi/client;
-    connect-src 'self' https://www.googleapis.com https://accounts.google.com/gsi/;
+    connect-src 'self' https://api.anthropic.com https://www.googleapis.com https://accounts.google.com/gsi/;
     frame-src https://accounts.google.com/gsi/;
     style-src 'self' https://accounts.google.com/gsi/style;
     img-src 'self' data: blob:;
