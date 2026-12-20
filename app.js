@@ -384,7 +384,7 @@ async function recipeScreen(id) {
   const extras = recipe.images.filter((p) => !recipe.body_markdown.includes(`(${p})`));
   view.innerHTML = `
     <header class="bar">
-      <a class="button text" href="#/">Back</a>
+      <a class="button primary" href="#/">Back</a>
       <span class="grow"></span>
       <a class="button text" href="#/edit/${encodeURIComponent(id)}">Edit</a>
       <button class="text" id="delete">Delete</button>
@@ -478,7 +478,7 @@ async function recipeScreen(id) {
 }
 
 function notFound() {
-  view.innerHTML = '<p>Recipe not found.</p><a class="button text" href="#/">Back</a>';
+  view.innerHTML = '<p>Recipe not found.</p><a class="button primary" href="#/">Back</a>';
 }
 
 // ---------- Add / edit ----------
@@ -525,7 +525,7 @@ async function editScreen(id) {
   view.innerHTML = `
     <form novalidate>
       <header class="bar">
-        <a class="button text" href="${back}">Cancel</a>
+        <a class="button primary" href="${back}">Cancel</a>
         <span class="grow"></span>
         <button class="primary" type="submit">Save</button>
       </header>
@@ -733,7 +733,8 @@ async function tagsScreen() {
   const inExtras = (name) => extras.some((e) => e.toLowerCase() === name.toLowerCase());
   const without = (name) => extras.filter((e) => e.toLowerCase() !== name.toLowerCase());
   view.innerHTML = `
-    <header class="bar"><a class="button text" href="#/">Back</a><h1>Manage Tags</h1></header>
+    <header class="bar"><a class="button primary" href="#/">Back</a></header>
+    <h1>Manage Tags</h1>
     <button class="primary" id="addtag" type="button">Add tag</button>
     <p role="status" id="progress"></p>
     <ul class="taglist">${tags.map((t) => `
@@ -874,7 +875,8 @@ async function tagsScreen() {
 async function recoverScreen() {
   const entries = await sync.listConflicts();
   view.innerHTML = `
-    <header class="bar"><a class="button text" href="#/">Back</a><h1>Old versions</h1></header>
+    <header class="bar"><a class="button primary" href="#/">Back</a></header>
+    <h1>Old versions</h1>
     <p>When two devices change the same recipe, the newer change wins. The other version is kept
     here, on this device only, for 7 days.</p>
     ${entries.length ? '' : '<p class="meta">Nothing to recover.</p>'}
@@ -900,7 +902,8 @@ async function recoverScreen() {
 
 function helpScreen() {
   view.innerHTML = `
-    <header class="bar"><a class="button text" href="#/">Back</a><h1>Help</h1></header>
+    <header class="bar"><a class="button primary" href="#/">Back</a></header>
+    <h1>Help</h1>
     <h2>Filtering by tag</h2>
     <p>Type tags joined by <b>and</b>, <b>or</b> and <b>not</b>, or tap them in the list. For example:
     <code>(parve or dairy) and chocolate</code>, or <code>chocolate and not dairy</code>. When you use

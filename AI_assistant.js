@@ -30,6 +30,14 @@ async function loadSettings() {
 const ENDPOINT = 'https://api.anthropic.com/v1/messages';
 const MAX_STEPS = 8; // tool round trips for one message, a safety stop against runaway cost
 
+// Simple outline icons, drawn in the text colour.
+const icon = (paths) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const ICON = {
+  camera: icon('<path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>'),
+  mic: icon('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
+  stop: icon('<rect x="6" y="6" width="12" height="12" rx="2"/>'),
+};
+
 const FIELDS = ['yields', 'ingredients', 'method', 'notes', 'source'];
 
 // Kept while the app is open, so leaving the screen does not lose the conversation.
@@ -219,9 +227,11 @@ export async function assistantScreen(view, { resizePhoto }) {
 
   view.innerHTML = `
     <header class="bar">
-      <a class="button text" href="#/">Back</a><h1>AI assistant</h1>
+      <a class="button primary" href="#/">Back</a>
+      <span class="grow"></span>
       <button class="text" id="reset" type="button">New chat</button>
     </header>
+    <h1>AI assistant</h1>
     <div id="notice"></div>
     <div id="chat" class="chat" aria-live="polite"></div>
     <div id="draft"></div>
@@ -234,7 +244,6 @@ export async function assistantScreen(view, { resizePhoto }) {
       </div>
       <label>My extra instructions
         <textarea id="s-extra" rows="3" maxlength="2000" placeholder="e.g. Always tag savoury dishes as Dinner. Use cups, not grams.">${esc(settings.extra)}</textarea></label>
-      <p class="meta">These three settings are for this chat only. After you save a recipe or start a new chat they go back to Haiku, Low and empty. Higher effort thinks longer: slower and it costs more.</p>
     </section>
     ${key ? `
     <form id="ask" class="ask">
@@ -243,8 +252,8 @@ export async function assistantScreen(view, { resizePhoto }) {
       <div id="shots" class="gallery"></div>
       <div class="row">
         <span class="actions">
-          <label class="button">Photo<input type="file" id="photo" accept="image/*" multiple class="sr"></label>
-          ${SR ? '<button type="button" id="mic" aria-pressed="false">🎤 Speak</button>' : ''}
+          <label class="button">${ICON.camera} Transcribe from photo<input type="file" id="photo" accept="image/*" multiple class="sr"></label>
+          ${SR ? `<button type="button" id="mic" aria-pressed="false">${ICON.mic} Speak your recipe</button>` : ''}
         </span>
         <button class="primary" type="submit" id="send">Send</button>
       </div>
@@ -596,10 +605,10 @@ export async function assistantScreen(view, { resizePhoto }) {
       r.onerror = (event) => {
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') alert('The microphone is blocked. Allow it for this site in your browser settings.');
       };
-      r.onend = () => { recognizer = null; mic.setAttribute('aria-pressed', 'false'); mic.textContent = '🎤 Speak'; };
+      r.onend = () => { recognizer = null; mic.setAttribute('aria-pressed', 'false'); mic.innerHTML = `${ICON.mic} Speak your recipe`; };
       recognizer = r;
       mic.setAttribute('aria-pressed', 'true');
-      mic.textContent = '⏹ Stop';
+      mic.innerHTML = `${ICON.stop} Stop listening`;
       r.start();
     };
   }
