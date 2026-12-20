@@ -7,7 +7,7 @@
 import * as db from './db.js';
 import * as sync from './sync.js';
 import {
-  escapeHtml as esc, renderMarkdown, splitStructured, buildStructured,
+  escapeHtml as esc, splitStructured, buildStructured,
   tagCounts, addTag, uniqueId, nowIso,
 } from './logic.js';
 
@@ -272,40 +272,105 @@ export async function assistantScreen(view, { resizePhoto }) {
     }
   };
 
+  // The draft is an editable form with the same boxes as the edit screen. What the owner types
+  // goes straight into convo.draft, so Save stores exactly what is on screen.
+  const allTags = tagCounts(await db.all('recipes'), await sync.extraTags()).map((t) => t.name);
+  let drawn = {}; // what is on screen now; an unchanged draft is not redrawn, so typing is never interrupted
+  const rowsFor = (text) => Math.min(20, Math.max(3, String(text ?? '').split('\n').length + 1));
+
   const drawDraft = () => {
     const d = convo.draft;
+    if (drawn.d === d && drawn.saved === Boolean(d?.saved)) return;
+    drawn = { d, saved: Boolean(d?.saved) };
     if (!d) { draftBox.innerHTML = ''; return; }
-    const editing = d.id ? ' (changes an existing recipe)' : ' (new recipe)';
+    if (d.saved) {
+      draftBox.innerHTML = `<section class="card draft"><p>Saved “${esc(d.title)}”. <a href="#/recipe/${encodeURIComponent(d.savedId)}">Open recipe</a></p></section>`;
+      return;
+    }
+    let tags = [];
+    for (const t of d.tags ?? []) tags = addTag(tags, t, allTags);
+    d.tags = tags;
+    let tagText = '';
+    const hints = {
+      ingredients: 'One ingredient per line. A line ending with a colon, like “For the dough:”, starts a new group.',
+      method: 'One step per line. Numbers are added when you save. A colon at the end of a line starts a new group.',
+    };
+    const box = (key, label, rows) => `
+      <label>${label} <textarea id="d-${key}" rows="${rowsFor(d[key])}">${esc(d[key] ?? '')}</textarea></label>${hints[key] ? `<p class="meta">${hints[key]}</p>` : ''}`;
     draftBox.innerHTML = `
       <section class="card draft">
-        <p class="meta">Draft${editing}</p>
-        <h2>${esc(d.title)}</h2>
-        ${(d.tags ?? []).length ? `<div class="tags">${d.tags.map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</div>` : ''}
-        <div class="body">${renderMarkdown(draftBody(d))}</div>
-        ${d.saved
-          ? `<p>Saved. <a href="#/recipe/${encodeURIComponent(d.savedId)}">Open recipe</a></p>`
-          : `<div class="actions">
-               <button class="primary" type="button" id="save">Save recipe</button>
-               <button type="button" id="discard">Discard draft</button>
-             </div>
-             <p class="meta">Want changes? Just tell me below.</p>`}
+        <p class="meta">Draft ${d.id ? '(changes an existing recipe)' : '(new recipe)'}. Edit anything, then save.</p>
+        <label>Title <input id="d-title" value="${esc(d.title)}" autocomplete="off"></label>
+        <div class="field">
+          <label for="d-tag">Tags</label>
+          <div class="tags" id="d-chips"></div>
+          <input id="d-tag" autocomplete="off" autocapitalize="off" placeholder="Type a tag, then press Enter" enterkeyhint="done">
+          <div class="tags" id="d-sugg" aria-label="Matching tags"></div>
+        </div>
+        <label>Yields <input id="d-yields" value="${esc(d.yields ?? '')}" placeholder="e.g. Enough for 4 people (optional)" autocomplete="off"></label>
+        ${box('ingredients', 'Ingredients')}
+        ${box('method', 'Method')}
+        ${box('notes', 'Notes')}
+        ${box('source', 'Source')}
+        <div class="actions">
+          <button class="primary" type="button" id="save">Save recipe</button>
+          <button type="button" id="discard">Discard draft</button>
+        </div>
+        <p class="meta">Want the AI to change something? Tell it below. It will see your edits.</p>
       </section>`;
-    const save = draftBox.querySelector('#save');
-    if (save) {
-      save.onclick = async () => {
-        save.disabled = true;
-        try {
-          d.savedId = await saveDraft(d);
-          d.saved = true;
-          convo.api.push({ role: 'user', content: 'The owner pressed Save. The draft is now saved.' });
-          convo.api.push({ role: 'assistant', content: 'Understood, it is saved.' });
-        } catch (error) {
-          alert(`Could not save: ${error.message}`);
-        }
-        drawDraft();
-      };
-      draftBox.querySelector('#discard').onclick = () => { convo.draft = null; drawDraft(); };
+
+    const touched = () => { d.edited = true; };
+    const chips = draftBox.querySelector('#d-chips');
+    const sugg = draftBox.querySelector('#d-sugg');
+    const tagInput = draftBox.querySelector('#d-tag');
+    const drawTags = () => {
+      chips.innerHTML = d.tags.map((t, i) => `<button type="button" class="chip" data-i="${i}" aria-label="Remove tag ${esc(t)}">${esc(t)} ×</button>`).join('');
+      const q = tagText.trim().toLowerCase();
+      const left = allTags.filter((t) => !d.tags.some((x) => x.toLowerCase() === t.toLowerCase()) && q && t.toLowerCase().includes(q)).slice(0, 8);
+      sugg.innerHTML = left.map((t) => `<button type="button" class="chip" data-tag="${esc(t)}">${esc(t)}</button>`).join('');
+    };
+    const commit = (text) => {
+      if (!text.trim()) return;
+      d.tags = addTag(d.tags, text, allTags);
+      tagText = tagInput.value = '';
+      touched(); drawTags();
+    };
+    chips.onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      d.tags = d.tags.filter((_, i) => i !== Number(b.dataset.i));
+      touched(); drawTags();
+    };
+    sugg.onclick = (e) => { const b = e.target.closest('button'); if (b) commit(b.dataset.tag); };
+    tagInput.oninput = () => {
+      tagText = tagInput.value;
+      if (tagText.includes(',')) tagText.split(',').forEach(commit); else drawTags();
+    };
+    tagInput.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); commit(tagInput.value); } };
+    drawTags();
+
+    for (const [id, key] of [['d-title', 'title'], ['d-yields', 'yields'], ['d-ingredients', 'ingredients'], ['d-method', 'method'], ['d-notes', 'notes'], ['d-source', 'source']]) {
+      draftBox.querySelector(`#${id}`).oninput = (e) => { d[key] = e.target.value; touched(); };
     }
+    const save = draftBox.querySelector('#save');
+    save.onclick = async () => {
+      commit(tagInput.value); // a tag typed but not yet confirmed is kept
+      save.disabled = true;
+      try {
+        d.savedId = await saveDraft(d);
+        d.saved = true;
+        convo.api.push({ role: 'user', content: 'The owner pressed Save. The draft is now saved.' });
+        convo.api.push({ role: 'assistant', content: 'Understood, it is saved.' });
+      } catch (error) {
+        save.disabled = false;
+        alert(`Could not save: ${error.message}`);
+      }
+      drawDraft();
+    };
+    draftBox.querySelector('#discard').onclick = () => {
+      if (d.edited && !confirm('Discard this draft and your edits?')) return;
+      convo.draft = null; drawDraft();
+    };
   };
 
   const fail = (text) => { convo.log.push({ role: 'assistant', text, error: true }); };
@@ -318,6 +383,13 @@ export async function assistantScreen(view, { resizePhoto }) {
       content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await toBase64(blob) } });
     }
     content.push({ type: 'text', text: text || '(photo)' });
+    const open = convo.draft;
+    if (open && !open.saved && open.edited) {
+      // The owner changed the draft by hand: the AI must continue from what is on screen.
+      const { id, title, tags, yields, ingredients, method, notes, source } = open;
+      content.push({ type: 'text', text: `(My current draft, including my own edits. Continue from this version: ${JSON.stringify({ id, title, tags, yields, ingredients, method, notes, source })})` });
+      open.edited = false;
+    }
     // A draft the owner never saved stays open; the AI is told what they are looking at.
     convo.api.push({ role: 'user', content });
     convo.log.push({ role: 'user', text, photos: files.length });
