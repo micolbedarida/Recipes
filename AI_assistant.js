@@ -225,6 +225,17 @@ export async function assistantScreen(view, { resizePhoto }) {
     <div id="notice"></div>
     <div id="chat" class="chat" aria-live="polite"></div>
     <div id="draft"></div>
+    <section class="card" id="settings" aria-label="Settings for this chat">
+      <div class="settings-row">
+        <label>Model
+          <select id="s-model">${MODELS.map(([id, name]) => `<option value="${id}" ${id === settings.model ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></label>
+        <label>Effort
+          <select id="s-effort">${EFFORTS.map(([id, name]) => `<option value="${id}" ${id === settings.effort ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
+      </div>
+      <label>My extra instructions
+        <textarea id="s-extra" rows="3" maxlength="2000" placeholder="e.g. Always tag savoury dishes as Dinner. Use cups, not grams.">${esc(settings.extra)}</textarea></label>
+      <p class="meta">These three settings are for this chat only. After you save a recipe or start a new chat they go back to Haiku, Low and empty. Higher effort thinks longer: slower and it costs more.</p>
+    </section>
     ${key ? `
     <form id="ask" class="ask">
       <label class="sr" for="msg">Message</label>
@@ -238,17 +249,6 @@ export async function assistantScreen(view, { resizePhoto }) {
         <button class="primary" type="submit" id="send">Send</button>
       </div>
     </form>` : ''}
-    <details class="card" id="settings">
-      <summary>Settings</summary>
-      <label>Model
-        <select id="s-model">${MODELS.map(([id, name]) => `<option value="${id}" ${id === settings.model ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></label>
-      <label>Effort
-        <select id="s-effort">${EFFORTS.map(([id, name]) => `<option value="${id}" ${id === settings.effort ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
-      <p class="meta">Higher effort thinks for longer: slower and it costs more. Low is usually enough for recipes.</p>
-      <label>My extra instructions
-        <textarea id="s-extra" rows="4" maxlength="2000" placeholder="e.g. Always tag savoury dishes as Dinner. Use cups, not grams.">${esc(settings.extra)}</textarea></label>
-      <p class="meta">Added on top of the built-in rules; if they clash, yours win. For this chat only: cleared when you save a recipe or start a new chat.</p>
-    </details>
     <details class="card" ${key ? '' : 'open'}>
       <summary>API key${key ? ' (saved on this device)' : ' (needed once)'}</summary>
       ${key ? `
@@ -287,14 +287,15 @@ export async function assistantScreen(view, { resizePhoto }) {
       : '';
   };
 
-  // A fresh start: chat, draft, photos, typed text and the one-chat extra instructions are cleared.
-  // Model and effort stay as the owner set them.
+  // A fresh start: chat, draft, photos and typed text are cleared, and the settings go back to
+  // their defaults (Haiku, low effort, no extra instructions): they only last for one chat.
   const clearChat = async () => {
     convo = { api: [], log: [], draft: null };
-    settings.extra = '';
+    Object.assign(settings, DEFAULT_SETTINGS);
     await db.put('meta', { ...settings }, 'assistantSettings');
-    const extra = view.querySelector('#s-extra');
-    if (extra) extra.value = '';
+    view.querySelector('#s-model').value = settings.model;
+    view.querySelector('#s-effort').value = settings.effort;
+    view.querySelector('#s-extra').value = settings.extra;
     const msgBox = view.querySelector('#msg');
     if (msgBox) msgBox.value = '';
     attached.forEach((a) => URL.revokeObjectURL(a.url));
@@ -489,7 +490,7 @@ export async function assistantScreen(view, { resizePhoto }) {
   drawNotice();
 
   view.querySelector('#reset').onclick = () => {
-    if ((convo.log.length || convo.draft) && !confirm('Start a new chat? The current chat, unsaved draft and extra instructions will be cleared.')) return;
+    if ((convo.log.length || convo.draft) && !confirm('Start a new chat? The current chat and unsaved draft will be cleared, and the settings go back to Haiku, Low and empty.')) return;
     savedNotice = null;
     clearChat();
   };
