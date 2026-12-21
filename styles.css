@@ -107,7 +107,7 @@ textarea { resize: vertical; }
   position: absolute; right: 0; top: calc(100% + .3rem); z-index: 5; min-width: 12rem;
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg);
 }
-.menu a { display: block; min-height: 44px; padding: .65rem 1rem; color: inherit; text-decoration: none; }
+.menu a { display: block; min-height: 44px; padding: .65rem 1rem; color: inherit; white-space: nowrap; text-decoration: none; }
 .show { position: sticky; bottom: max(.5rem, env(safe-area-inset-bottom)); width: 100%; margin-top: .4rem; }
 .show[hidden] { display: none; }
 .show:disabled { opacity: 1; background: var(--bg); border-color: var(--line); color: var(--muted); }
@@ -215,3 +215,17 @@ label.pick input { width: 22px; height: 22px; margin: 0; accent-color: var(--acc
 #settings select, #settings textarea { display: block; width: 100%; margin-top: .25rem; }
 .draft label:not(.pick) { display: block; margin: .7rem 0; }
 .draft input:not([type]), .draft textarea { display: block; width: 100%; margin-top: .25rem; }
+
+/* Your cookbook in numbers */
+.kpi { display: flex; align-items: baseline; gap: .6rem; margin: .5rem 0 1.25rem; }
+.kpi-number { font-size: 3.25rem; font-weight: 600; line-height: 1; }
+.kpi-label { color: var(--muted); font-size: 1.1rem; }
+h2.section { font-size: 1rem; font-weight: 600; margin: 0 0 .6rem; }
+.tagbars { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; }
+button.tagbar { position: relative; display: block; width: 100%; min-height: 44px; padding: 0; overflow: hidden; text-align: left; background: var(--tint); }
+.tagbar .fill { position: absolute; top: 0; bottom: 0; left: 0; width: var(--w); background: var(--accent); }
+.tagbar .label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: 0 .75rem; color: var(--text); }
+/* The same words again in white, cut off at the end of the orange, so they read on both colours. */
+.tagbar .label.on { color: var(--on-accent); clip-path: inset(0 calc(100% - var(--w)) 0 0); }
+.tagbar .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tagbar .count { flex: none; font-weight: 600; }

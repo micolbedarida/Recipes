@@ -1,5 +1,5 @@
 // Screens and user interaction. Routes live in the URL hash:
-//   #/  #/recipe/<id>  #/new  #/edit/<id>  #/tags  #/recover  #/help  #/assistant
+//   #/  #/recipe/<id>  #/new  #/edit/<id>  #/tags  #/recover  #/help  #/assistant  #/stats
 
 import * as db from './db.js';
 import * as sync from './sync.js';
@@ -181,7 +181,7 @@ async function listScreen() {
       </div>
       <details class="menu">
         <summary class="button" aria-label="Menu">☰</summary>
-        <nav><a href="#/assistant">AI assistant</a><a href="#/tags">Manage Tags</a><a href="#/help">Help</a></nav>
+        <nav><a href="#/assistant">AI assistant</a><a href="#/tags">Manage Tags</a><a href="#/help">Help</a><a href="#/stats">Your cookbook in numbers</a></nav>
       </details>
     </header>
     <div class="addwrap"><a class="button primary add" href="#/new" aria-label="Add recipe">+</a><span class="addlabel" aria-hidden="true">Add recipe</span></div>
@@ -900,6 +900,39 @@ async function recoverScreen() {
 
 // ---------- Help ----------
 
+// ---------- Your cookbook in numbers ----------
+
+async function statsScreen() {
+  const all = await db.all('recipes');
+  const tags = tagCounts(all).filter((t) => t.count > 0)
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  const most = tags[0]?.count ?? 1;
+  view.innerHTML = `
+    <header class="bar"><a class="button text" href="#/">Back</a><h1>Your cookbook in numbers</h1></header>
+    <div class="kpi"><span class="kpi-number">${all.length}</span><span class="kpi-label">${all.length === 1 ? 'recipe' : 'recipes'}</span></div>
+    <h2 class="section">Recipes per tag</h2>
+    ${tags.length ? `<ul class="tagbars">${tags.map((t) => `
+      <li><button type="button" class="tagbar" data-tag="${esc(t.name)}" aria-label="${esc(t.name)}, ${plural(t.count, 'recipe')}. Show these recipes.">
+        <span class="fill"></span>
+        <span class="label"><span class="name">${esc(t.name)}</span><span class="count">${t.count}</span></span>
+        <span class="label on" aria-hidden="true"><span class="name">${esc(t.name)}</span><span class="count">${t.count}</span></span>
+      </button></li>`).join('')}</ul>` : '<p class="meta">No tags are in use yet.</p>'}`;
+  // Set with the style object (not an inline style attribute), which the page's security policy allows.
+  view.querySelectorAll('button.tagbar').forEach((b, i) => {
+    b.style.setProperty('--w', `${Math.max((tags[i].count / most) * 100, 3)}%`);
+  });
+  view.querySelector('.tagbars')?.addEventListener('click', (e) => {
+    const bar = e.target.closest('button.tagbar');
+    if (!bar) return;
+    // Show only the recipes with this tag.
+    filter.query = '';
+    filter.expression = addToFilter('', bar.dataset.tag, tagCounts(all).map((t) => t.name));
+    filter.open = false;
+    listScroll = 0;
+    location.hash = '#/';
+  });
+}
+
 function helpScreen() {
   view.innerHTML = `
     <header class="bar"><a class="button primary" href="#/">Back</a></header>
@@ -950,6 +983,7 @@ async function route() {
   else if (screen === 'tags') await tagsScreen();
   else if (screen === 'recover') await recoverScreen();
   else if (screen === 'help') helpScreen();
+  else if (screen === 'stats') await statsScreen();
   else if (screen === 'assistant') await assistantScreen(view, { resizePhoto });
   else await listScreen();
   window.scrollTo(0, screen ? 0 : listScroll);
@@ -981,6 +1015,7 @@ sync.onStatus((s, version) => {
       await recipeScreen(open);
     }
     else if (current === '#/tags' && !view.querySelector('dialog[open]')) await tagsScreen();
+    else if (current === '#/stats') await statsScreen();
     window.scrollTo(0, y);
   }, 200);
 });
