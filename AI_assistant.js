@@ -57,7 +57,7 @@ function systemPrompt(tagNames, extra = '') {
 WORKFLOW
 - New recipe: propose_recipe without an id. Change a saved recipe: find_recipes, get_recipe, then propose_recipe with that id and the complete new content of every field.
 - Input may be typed, dictated (fix only obvious speech-recognition mistakes), pasted text, or photos.
-- You cannot open web pages. If given only a link, put it in source, leave ingredients and method empty, and say they can paste the recipe text.
+- You can read a web page with web_fetch, but only a link the owner gives you. Use the page's recipe card, not its blog text. If the page can't be read (a video, a blocked site, an error), say so, put the link in source, and ask them to paste the recipe text. Never try to get around a block. If the link and the title they gave don't match, ask which version to write.
 - If something is unclear, ask one short question instead of guessing (e.g. full batch, or the batch they made?).
 - After proposing, reply in one or two sentences: what you drafted and anything you were unsure about. Don't repeat the recipe.
 - Reply in the owner's language. The recipe stays in the language of its source.
@@ -77,7 +77,7 @@ RULES
 - Method holds only what the cook does and how to tell a step is done. Opinions, memories, serving ideas, storage tips and "next time try…" go in notes.
 - A line mixing a step and a comment stays whole in the field of its main purpose. Cut a line only when it is two separate statements that belong in different fields.
 - An ingredient named only in the method is added to the ingredients, without a quantity. Water and equipment are not ingredients.
-- Recipe text pasted from a website or book: copy the ingredients, using metric (g, ml, °C) where the source offers it; paraphrase the method in your own shorter words, keeping every amount, temperature, time and doneness test; add "The method is paraphrased from the website." to notes. Source is the plain URL, or "Adapted from [URL]" if the owner changed it.
+- Recipe from a web page or pasted from a website or book: copy the ingredients, using metric (g, ml, °C) where the source offers it, otherwise keep its units and add "Quantities are the US ones given on the website." to notes; paraphrase the method in your own shorter words, keeping every amount, temperature, time and doneness test; add "The method is paraphrased from the website." to notes. Source is the plain URL, or "Adapted from [URL]" if the owner changed it.
 - When the owner changed a recipe (less butter, no garlic, half batch), apply it to the ingredients and to any step that mentions them. Start notes with "Changes compared to the original recipe:" then one "- " line per change giving the original quantity (e.g. "- Butter halved (original: 120 g, now 60 g)."). The owner's other comments follow, in their own words.
 - If a recipe isn't fully written down (e.g. "see challah recipe"), put the text as it is in notes, leave the other fields empty, add the tag "Flagged for Review", and say so.${extra.trim() ? `
 
@@ -86,6 +86,8 @@ ${extra.trim()}` : ''}`;
 }
 
 const TOOLS = [
+  // Run by Anthropic's servers, not by this app: it reads only links that appear in the chat.
+  { type: 'web_fetch_20250910', name: 'web_fetch', max_uses: 2, max_content_tokens: 40000 },
   {
     name: 'find_recipes',
     description: "Search the owner's saved recipes by words in the title. Returns up to 10 matches with id and title.",
@@ -147,6 +149,7 @@ async function callApi(key, messages, tagNames, settings) {
   if (response.ok) return response.json();
   let detail = '';
   try { detail = (await response.json()).error?.message ?? ''; } catch { /* no details */ }
+  if (response.status === 400 && /web.?fetch/i.test(detail)) throw new AssistantError('Reading web pages is switched off for your account. Turn it on in the console under Settings → Capabilities.');
   if (response.status === 401) throw new AssistantError('The API key was not accepted. Remove it under “API key” below and paste it again.');
   if (response.status === 402 || /credit balance/i.test(detail)) throw new AssistantError('Your API credit has run out. Add credit at console.anthropic.com → Billing.');
   if (response.status === 429) throw new AssistantError('Too many requests, or your monthly spending limit has been reached. Wait a minute, then try again.');
@@ -223,6 +226,7 @@ export async function assistantScreen(view, { resizePhoto }) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   let attached = []; // {blob, url}
   let busy = false;
+  let busyText = 'Thinking…';
   let recognizer = null;
 
   view.innerHTML = `
@@ -269,7 +273,7 @@ export async function assistantScreen(view, { resizePhoto }) {
           <button class="primary" type="submit">Save key</button>
         </form>`}
     </details>
-    <p class="meta">Your messages, photos and the titles and text of recipes the AI looks at are sent to Anthropic to get an answer. Voice typing is done by your browser or phone's own speech service.</p>`;
+    <p class="meta">Your messages, photos and the titles and text of recipes the AI looks at are sent to Anthropic to get an answer, and Anthropic's servers read any link you give it. Voice typing is done by your browser or phone's own speech service.</p>`;
 
   const chat = view.querySelector('#chat');
   const draftBox = view.querySelector('#draft');
@@ -277,7 +281,7 @@ export async function assistantScreen(view, { resizePhoto }) {
   const drawChat = () => {
     chat.innerHTML = convo.log.map((m) =>
       `<div class="bubble ${m.role}${m.error ? ' error' : ''}">${esc(m.text).replace(/\n/g, '<br>')}${m.photos ? ` <span class="meta">(${m.photos} photo${m.photos === 1 ? '' : 's'})</span>` : ''}</div>`).join('')
-      + (busy ? '<div class="bubble assistant meta">Thinking…</div>' : '');
+      + (busy ? `<div class="bubble assistant meta">${esc(busyText)}</div>` : '');
     if (!convo.log.length && !busy) {
       chat.innerHTML = `<p class="meta">Tell me what to add or change, by typing or speaking. For example: “Create a recipe called Garlic Bread from this text … I left out the garlic and used half the butter.” Or attach a photo of a recipe. I will show a draft first; nothing is saved until you press Save.</p>`;
     }
@@ -450,6 +454,8 @@ export async function assistantScreen(view, { resizePhoto }) {
   async function send(text, files) {
     const tagNames = tagCounts(await db.all('recipes'), await sync.extraTags()).map((t) => t.name);
     const before = convo.api.length;
+    const logBefore = convo.log.length;
+    busyText = /https?:\/\//i.test(text) ? 'Reading the page and drafting…' : 'Thinking…';
     const content = [];
     for (const blob of files) {
       content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await toBase64(blob) } });
@@ -473,7 +479,14 @@ export async function assistantScreen(view, { resizePhoto }) {
         const said = reply.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
         if (said) convo.log.push({ role: 'assistant', text: said });
         const uses = reply.content.filter((b) => b.type === 'tool_use');
-        if (!uses.length) break;
+        if (!uses.length) {
+          // A server tool (reading a page) ran long: send the reply back unchanged and it carries on.
+          if (reply.stop_reason === 'pause_turn') {
+            if (step === MAX_STEPS - 1) throw new AssistantError('Reading that page took too long. Try again, or paste the recipe text.');
+            continue;
+          }
+          break;
+        }
         const results = [];
         for (const use of uses) {
           const out = await runTool(use);
@@ -481,11 +494,11 @@ export async function assistantScreen(view, { resizePhoto }) {
         }
         convo.api.push({ role: 'user', content: results });
         busy = true; drawChat(); drawDraft();
-        if (step === MAX_STEPS - 1) fail('I stopped because this took too many steps. Please try again, more simply.');
+        if (step === MAX_STEPS - 1) throw new AssistantError('I stopped because this took too many steps. Please try again, more simply.');
       }
     } catch (error) {
       convo.api.length = before; // forget the half-finished turn so the conversation stays valid
-      convo.log.pop();
+      convo.log.length = logBefore; // drop this turn's messages too
       fail(error instanceof AssistantError ? error.message : `Something went wrong: ${error.message}`);
       return false;
     } finally {
