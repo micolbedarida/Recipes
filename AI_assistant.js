@@ -243,6 +243,19 @@ export async function assistantScreen(view, { resizePhoto }) {
     <div id="notice"></div>
     <div id="chat" class="chat" aria-live="polite"></div>
     <div id="draft"></div>
+    ${key ? `
+    <form id="ask" class="ask">
+      <label class="sr" for="msg">Message</label>
+      <textarea id="msg" rows="10" placeholder="e.g. Add my Garlic Bread. I made it without the garlic and with half the butter. Here is the recipe: …"></textarea>
+      <div id="shots" class="gallery"></div>
+      <div class="row">
+        <span class="actions">
+          <label class="button">${ICON.camera} Transcribe from photo<input type="file" id="photo" accept="image/*" multiple class="sr"></label>
+          ${SR ? `<button type="button" id="mic" aria-pressed="false">${ICON.mic} Speak your recipe</button>` : ''}
+        </span>
+        <button class="primary" type="submit" id="send">Send</button>
+      </div>
+    </form>` : ''}
     <section class="card" id="settings" aria-label="Settings for this chat">
       <div class="settings-row">
         <label>Model
@@ -253,19 +266,6 @@ export async function assistantScreen(view, { resizePhoto }) {
       <label>My extra instructions
         <textarea id="s-extra" rows="3" maxlength="2000" placeholder="e.g. Always tag savoury dishes as Dinner. Use cups, not grams.">${esc(settings.extra)}</textarea></label>
     </section>
-    ${key ? `
-    <form id="ask" class="ask">
-      <label class="sr" for="msg">Message</label>
-      <textarea id="msg" rows="3" placeholder="e.g. Add my Garlic Bread. I made it without the garlic and with half the butter. Here is the recipe: …"></textarea>
-      <div id="shots" class="gallery"></div>
-      <div class="row">
-        <span class="actions">
-          <label class="button">${ICON.camera} Transcribe from photo<input type="file" id="photo" accept="image/*" multiple class="sr"></label>
-          ${SR ? `<button type="button" id="mic" aria-pressed="false">${ICON.mic} Speak your recipe</button>` : ''}
-        </span>
-        <button class="primary" type="submit" id="send">Send</button>
-      </div>
-    </form>` : ''}
     <details class="card" ${key ? '' : 'open'}>
       <summary>API key${key ? ' (saved on this device)' : ' (needed once)'}</summary>
       ${key ? `
