@@ -908,7 +908,8 @@ async function statsScreen() {
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const most = tags[0]?.count ?? 1;
   view.innerHTML = `
-    <header class="bar"><a class="button text" href="#/">Back</a><h1>Your cookbook in numbers</h1></header>
+    <header class="bar"><a class="button primary" href="#/">Back</a></header>
+    <h1>Your cookbook in numbers</h1>
     <div class="kpi"><span class="kpi-number">${all.length}</span><span class="kpi-label">${all.length === 1 ? 'recipe' : 'recipes'}</span></div>
     <h2 class="section">Recipes per tag</h2>
     ${tags.length ? `<ul class="tagbars">${tags.map((t) => `
