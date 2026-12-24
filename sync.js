@@ -6,6 +6,7 @@
 import * as db from './db.js';
 import {
   nowIso, planOutbox, decideMerge, uniqueId, checkBookName, rootCandidates, ROOT_NAME, OLD_ROOT_NAME,
+  THEMES, isTheme,
 } from './logic.js';
 
 const API = 'https://www.googleapis.com/drive/v3/files';
@@ -13,6 +14,7 @@ const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FOLDER = 'application/vnd.google-apps.folder';
 const BOOK_FILE = 'cookbook.json';
+const SETTINGS_FILE = 'settings.json';
 const KEEP_CONFLICTS_MS = 7 * 24 * 60 * 60 * 1000;
 
 // ---------- Status ----------
@@ -127,6 +129,19 @@ export async function saveBookName(name) {
     await enqueue(s, { type: 'book' });
   });
   status.needsName = false;
+  await afterLocalChange();
+}
+
+/** The chosen theme colour. Kept in settings.json on Drive. */
+export async function theme() {
+  return (await db.get('meta', 'theme'))?.name ?? THEMES[0];
+}
+
+export async function saveTheme(name) {
+  await db.tx(['meta', 'outbox'], async (s) => {
+    await s.meta.put({ name, updated: nowIso() }, 'theme');
+    await enqueue(s, { type: 'settings' });
+  });
   await afterLocalChange();
 }
 
@@ -440,7 +455,7 @@ function multipart(metadata, blob) {
 const fileName = (path) => path.slice(path.indexOf('/') + 1);
 
 /** Drive id for a path such as "recipes/x.json", from the map or by name. */
-// recipes/x.json and images/x.jpg live in their folders; tags.json and cookbook.json live in the main folder.
+// recipes/x.json and images/x.jpg live in their folders; tags.json, cookbook.json and settings.json live in the main folder.
 const parentOf = (path, folders) => folders[path.split('/')[0]] ?? folders.root;
 
 async function findFile(path, folders) {
@@ -580,6 +595,7 @@ async function pull(folders) {
   }
 
   const nameChanged = await pullBookName(mainFiles.get(BOOK_FILE), folders);
+  const themeChanged = await pullSettings(mainFiles.get(SETTINGS_FILE));
 
   // Keep the image map in step with Drive.
   await db.tx(['files'], async (s) => {
@@ -604,7 +620,7 @@ async function pull(folders) {
     .map((r) => ({ id: r.id, title: r.title }));
   status.remoteEmpty = remoteRecipes.size === 0;
   status.notice = null;
-  emit(changed.length > 0 || tagsChanged || nameChanged);
+  emit(changed.length > 0 || tagsChanged || nameChanged || themeChanged);
 }
 
 /** Take the cookbook's name from Drive. An unsent local change wins; it is uploaded next. */
@@ -633,6 +649,27 @@ async function pullBookName(file, folders) {
     if (!saved) await s.meta.put({ name: OLD_ROOT_NAME, updated: nowIso() }, 'bookName');
     await enqueue(s, { type: 'book' });
     return !saved;
+  });
+}
+
+/** Take the theme colour from Drive. An unsent local change wins; it is uploaded next. */
+async function pullSettings(file) {
+  if (file) {
+    if ((await db.get('files', SETTINGS_FILE))?.modifiedTime === file.modifiedTime) return false;
+    const remote = await (await download(file.id)).json().catch(() => null);
+    if (!isTheme(remote?.theme)) return false; // unreadable: keep what is here
+    return db.tx(['meta', 'files', 'outbox'], async (s) => {
+      if ((await s.outbox.all()).some((e) => e.type === 'settings')) return false;
+      await s.meta.put({ name: remote.theme, updated: nowIso() }, 'theme');
+      await s.files.put({ driveId: file.id, modifiedTime: file.modifiedTime }, SETTINGS_FILE);
+      return true;
+    });
+  }
+  // Not on Drive: nothing to do, unless a colour was chosen here.
+  return db.tx(['meta', 'files', 'outbox'], async (s) => {
+    await s.files.delete(SETTINGS_FILE);
+    if (await s.meta.get('theme')) await enqueue(s, { type: 'settings' });
+    return false;
   });
 }
 
@@ -674,6 +711,8 @@ async function run(op, folders) {
   } else if (op.type === 'book') {
     const saved = await db.get('meta', 'bookName');
     if (saved) await upload(BOOK_FILE, new Blob([JSON.stringify({ name: saved.name }, null, 2)], { type: 'application/json' }), folders);
+  } else if (op.type === 'settings') {
+    await upload(SETTINGS_FILE, new Blob([JSON.stringify({ theme: await theme() }, null, 2)], { type: 'application/json' }), folders);
   } else if (op.type === 'upsert') {
     const recipe = await db.get('recipes', op.id);
     if (!recipe) return;

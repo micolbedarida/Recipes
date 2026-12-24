@@ -1,5 +1,5 @@
 // Screens and user interaction. Routes live in the URL hash:
-//   #/  #/recipe/<id>  #/new  #/edit/<id>  #/tags  #/recover  #/help  #/assistant  #/stats
+//   #/  #/recipe/<id>  #/new  #/edit/<id>  #/tags  #/recover  #/help  #/assistant  #/stats  #/settings
 
 import * as db from './db.js';
 import * as sync from './sync.js';
@@ -7,7 +7,7 @@ import { assistantScreen } from './AI_assistant.js';
 import {
   escapeHtml as esc, renderMarkdown, splitStructured, buildStructured, filterRecipes, tagCounts, addTag, renameTag,
   deleteTag, uniqueId, nowIso, parseTagFilter, addToFilter, removeLastFromFilter,
-  filterUsesTag, checkBookName, DEFAULT_BOOK_NAME, readableSize,
+  filterUsesTag, checkBookName, DEFAULT_BOOK_NAME, readableSize, THEMES,
 } from './logic.js';
 
 const view = document.getElementById('view');
@@ -178,6 +178,8 @@ async function showBookName() {
   document.querySelector('meta[name=apple-mobile-web-app-title]').content = bookTitle;
   const heading = view.querySelector('.brand');
   if (heading) heading.textContent = bookTitle;
+  const setting = view.querySelector('#bookname');
+  if (setting) setting.textContent = bookTitle;
 }
 
 const naming = document.getElementById('naming');
@@ -237,7 +239,7 @@ async function listScreen() {
       </div>
       <details class="menu">
         <summary class="button" aria-label="Menu">☰</summary>
-        <nav><a href="#/assistant">AI assistant</a><a href="#/tags">Manage Tags</a><button type="button" id="rename">Rename cookbook</button><a href="#/help">Help</a><a href="#/stats">Your cookbook in numbers</a></nav>
+        <nav><a href="#/assistant">AI assistant</a><a href="#/tags">Manage Tags</a><a href="#/settings">Settings</a><a href="#/help">Help</a><a href="#/stats">Your cookbook in numbers</a></nav>
       </details>
     </header>
     <div class="addwrap"><a class="button primary add" href="#/new" aria-label="Add recipe">+</a><span class="addlabel" aria-hidden="true">Add recipe</span></div>
@@ -271,7 +273,6 @@ async function listScreen() {
     <ul class="recipes" id="results"></ul>`;
 
   view.querySelector('#statusslot').replaceWith(statusBar); // under the count line
-  view.querySelector('#rename').onclick = () => { closeMenu(); openNaming(false); };
   const search = view.querySelector('#search');
   search.oninput = () => { filter.query = search.value; updateResults(); };
   const details = view.querySelector('details.filter');
@@ -955,6 +956,46 @@ async function recoverScreen() {
   await fillPhotos(view);
 }
 
+// ---------- Settings ----------
+
+/** Colour the app, and mark the chosen colour if the Settings screen is open. */
+function applyTheme(name) {
+  document.documentElement.dataset.theme = name;
+  view.querySelectorAll('.theme').forEach((b) => b.setAttribute('aria-pressed', b.dataset.pick === name));
+}
+const showTheme = async () => applyTheme(await sync.theme());
+
+async function settingsScreen() {
+  view.innerHTML = `
+    <header class="bar"><a class="button primary" href="#/">Back</a></header>
+    <h1>Settings</h1>
+    <section class="setting">
+      <h2>Rename cookbook</h2>
+      <div class="row"><span id="bookname">${esc(bookTitle)}</span><button type="button" id="rename">Rename</button></div>
+    </section>
+    <section class="setting">
+      <h2 id="themetitle">Change theme color</h2>
+      <p class="meta">Used for buttons, links, bar charts and the line under the title.</p>
+      <div class="themes" role="group" aria-labelledby="themetitle">${THEMES.map((name) => `
+        <button type="button" class="theme" data-pick="${name}">
+          <span class="swatch" data-theme="${name}" aria-hidden="true"><i></i><i></i></span>${name[0].toUpperCase()}${name.slice(1)}</button>`).join('')}
+      </div>
+    </section>`;
+  view.querySelector('#rename').onclick = () => openNaming(false);
+  view.querySelector('.themes').onclick = async (e) => {
+    const name = e.target.closest('button')?.dataset.pick;
+    if (!name || name === document.documentElement.dataset.theme) return;
+    applyTheme(name);
+    try {
+      await sync.saveTheme(name);
+    } catch (error) {
+      await showTheme();
+      alert(`Could not save: ${error.message}`);
+    }
+  };
+  await showTheme();
+}
+
 // ---------- Help ----------
 
 // ---------- Your cookbook in numbers ----------
@@ -1015,9 +1056,11 @@ async function helpScreen() {
     <p>Changes are saved on this device first, then sent to the “${esc(folder)}” folder in your
     Google Drive. Google sign-ins last about an hour; after that, tap “Sign in to sync”.</p>
     <h2>Cookbook name</h2>
-    <p>To change the title of your cookbook, tap ☰ and then “Rename cookbook”. The new name shows on
+    <p>To change the title of your cookbook, tap ☰, then “Settings”. The new name shows on
     all your devices after they sync. The folder in Google Drive keeps its own name, “${esc(folder)}”:
     please don't rename that folder in Drive, or a new device will not find your recipes.</p>
+    <h2>Theme color</h2>
+    <p>Choose the app's color in ☰, “Settings”. It changes on your other devices after they sync.</p>
     <h2>Conflicts</h2>
     <p>If the same recipe is changed on two devices, the change made last wins. The other version is
     kept for 7 days under <a href="#/recover">Old versions</a> on the device that noticed the clash.
@@ -1056,6 +1099,7 @@ async function route() {
   else if (screen === 'recover') await recoverScreen();
   else if (screen === 'help') await helpScreen();
   else if (screen === 'stats') await statsScreen();
+  else if (screen === 'settings') await settingsScreen();
   else if (screen === 'assistant') await assistantScreen(view, { resizePhoto });
   else await listScreen();
   window.scrollTo(0, screen ? 0 : listScroll);
@@ -1080,6 +1124,7 @@ sync.onStatus((s, version) => {
   redraw = setTimeout(async () => {
     seenVersion = version;
     await showBookName();
+    await showTheme();
     if (editor || busy || viewer.open) return;
     if (current === '#/') return refreshList();
     const y = window.scrollY;
@@ -1095,6 +1140,7 @@ sync.onStatus((s, version) => {
   }, 200);
 });
 
+await showTheme();
 await showBookName();
 await route();
 renderStatus();

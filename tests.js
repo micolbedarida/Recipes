@@ -4,7 +4,7 @@ import {
   nowIso, slugify, uniqueId, tagCounts, addTag, renameTag, deleteTag, filterRecipes,
   parseTagFilter, addToFilter, removeLastFromFilter,
   filterUsesTag,
-  checkBookName, rootCandidates, readableSize, planOutbox, decideMerge, renderMarkdown, splitStructured, buildStructured,
+  checkBookName, rootCandidates, readableSize, THEMES, isTheme, planOutbox, decideMerge, renderMarkdown, splitStructured, buildStructured,
 } from './logic.js';
 
 const results = [];
@@ -294,6 +294,12 @@ test('file sizes: short, with the right unit', () => {
   const show = (n) => Object.values(readableSize(n)).join(' ');
   equal([0, 5, 445, 850400, 999600, 2440000, 12400000, 999600000, 1250000000].map(show),
     ['0 KB', '1 KB', '1 KB', '850 KB', '1 MB', '2.4 MB', '12 MB', '1 GB', '1.3 GB']);
+});
+
+test('theme colour: orange first, only known colours, latest upload only', () => {
+  equal(THEMES, ['orange', 'blue', 'purple', 'green']);
+  equal(['blue', 'pink', '', undefined, 'Blue'].map(isTheme), [true, false, false, false, false]);
+  equal(queueUp({ type: 'settings' }, { type: 'book' }, { type: 'settings' }), ['book:undefined', 'settings:undefined']);
 });
 
 const failed = results.filter((r) => r.error);

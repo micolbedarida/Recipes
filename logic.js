@@ -272,6 +272,8 @@ export function planOutbox(queue, op) {
       return { remove: seqs((e) => e.type === 'tags'), add: op };
     case 'book': // the cookbook's name: only the latest matters
       return { remove: seqs((e) => e.type === 'book'), add: op };
+    case 'settings': // the theme colour: only the latest matters
+      return { remove: seqs((e) => e.type === 'settings'), add: op };
     default:
       throw new Error(`Unknown operation ${op.type}`);
   }
@@ -300,6 +302,12 @@ export function checkBookName(text) {
 export function rootCandidates(folders) {
   return [ROOT_NAME, OLD_ROOT_NAME].flatMap((name) => folders.filter((f) => f.name === name));
 }
+
+// ---------- Theme colour ----------
+
+/** The themes; their colours are in styles.css. The first is the standard one. */
+export const THEMES = ['orange', 'blue', 'purple', 'green'];
+export const isTheme = (value) => THEMES.includes(value);
 
 // ---------- File sizes ----------
 

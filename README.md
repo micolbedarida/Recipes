@@ -104,13 +104,19 @@ reopen it and try again. This is the part of the app that could only be tested o
 ### Cookbook name
 
 A new person is asked to name their cookbook after signing in for the first time. The name can be
-changed any time under **☰ → Rename cookbook** (at most 40 characters). It is saved in Drive as
+changed any time under **☰ → Settings** (at most 40 characters). It is saved in Drive as
 `cookbook.json`, next to `tags.json`, so it follows the person to their other devices.
 
 - Only the title in the app and the browser tab change. The Drive folder keeps its name. **Do not
   rename that folder in Drive**, or a new device will not find the recipes.
 - An iPhone may suggest the name when you add the app to the Home Screen. Other devices show
   `Recipes`, which is fixed in `manifest.webmanifest`. Icons already added do not change.
+
+### Theme color
+
+**☰ → Settings** offers orange (standard), blue, purple and green. The choice is saved in Drive as
+`settings.json` and follows the person to their other devices. The app icon stays orange. The
+colours themselves are at the top of `styles.css`.
 
 ### Conflicts
 
@@ -169,7 +175,7 @@ python3 -m http.server 8000
 ```
 
 Then open <http://localhost:8000/> for the app, or <http://localhost:8000/tests.html> for the
-tests (cookbook name, slugify, tag filters, sorting, search, outbox order, tag rename/merge/delete, conflict
+tests (cookbook name, theme, slugify, tag filters, sorting, search, outbox order, tag rename/merge/delete, conflict
 rule, Markdown).
 
 ## Files
