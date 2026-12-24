@@ -7,7 +7,7 @@ import { assistantScreen } from './AI_assistant.js';
 import {
   escapeHtml as esc, renderMarkdown, splitStructured, buildStructured, filterRecipes, tagCounts, addTag, renameTag,
   deleteTag, uniqueId, nowIso, parseTagFilter, addToFilter, removeLastFromFilter,
-  filterUsesTag, checkBookName, DEFAULT_BOOK_NAME,
+  filterUsesTag, checkBookName, DEFAULT_BOOK_NAME, readableSize,
 } from './logic.js';
 
 const view = document.getElementById('view');
@@ -964,10 +964,16 @@ async function statsScreen() {
   const tags = tagCounts(all).filter((t) => t.count > 0)
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const most = tags[0]?.count ?? 1;
+  const size = await sync.driveSize();
+  const total = size && readableSize(size.recipes + size.photos);
+  const part = (bytes) => { const { value, unit } = readableSize(bytes); return `${value} ${unit}`; };
   view.innerHTML = `
     <header class="bar"><a class="button primary" href="#/">Back</a></header>
     <h1>Your cookbook in numbers</h1>
     <div class="kpi"><span class="kpi-number">${all.length}</span><span class="kpi-label">${all.length === 1 ? 'recipe' : 'recipes'}</span></div>
+    ${total ? `<div class="kpi split"><span class="kpi-number">${total.value}</span><span class="kpi-label">${total.unit} on Google Drive</span></div>
+    <p class="meta kpi-split">Photos ${part(size.photos)} · Recipes ${part(size.recipes)}</p>`
+    : '<p class="meta kpi-split">The space used on Google Drive shows here after the next sync.</p>'}
     <h2 class="section">Recipes per tag</h2>
     ${tags.length ? `<ul class="tagbars">${tags.map((t) => `
       <li><button type="button" class="tagbar" data-tag="${esc(t.name)}" aria-label="${esc(t.name)}, ${plural(t.count, 'recipe')}. Show these recipes.">

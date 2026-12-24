@@ -4,7 +4,7 @@ import {
   nowIso, slugify, uniqueId, tagCounts, addTag, renameTag, deleteTag, filterRecipes,
   parseTagFilter, addToFilter, removeLastFromFilter,
   filterUsesTag,
-  checkBookName, rootCandidates, planOutbox, decideMerge, renderMarkdown, splitStructured, buildStructured,
+  checkBookName, rootCandidates, readableSize, planOutbox, decideMerge, renderMarkdown, splitStructured, buildStructured,
 } from './logic.js';
 
 const results = [];
@@ -288,6 +288,12 @@ test('main Drive folder: "Recipes" first, then the old name, never the "recipes"
   equal(rootCandidates([sub, old]), [old]);
   equal(rootCandidates([sub, old, main]), [main, old]);
   equal(rootCandidates([sub]), []);
+});
+
+test('file sizes: short, with the right unit', () => {
+  const show = (n) => Object.values(readableSize(n)).join(' ');
+  equal([0, 5, 445, 850400, 999600, 2440000, 12400000, 999600000, 1250000000].map(show),
+    ['0 KB', '1 KB', '1 KB', '850 KB', '1 MB', '2.4 MB', '12 MB', '1 GB', '1.3 GB']);
 });
 
 const failed = results.filter((r) => r.error);

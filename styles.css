@@ -225,6 +225,8 @@ label.pick input { width: 22px; height: 22px; margin: 0; accent-color: var(--acc
 .kpi { display: flex; align-items: baseline; gap: .6rem; margin: .5rem 0 1.25rem; }
 .kpi-number { font-size: 3.25rem; font-weight: 600; line-height: 1; }
 .kpi-label { color: var(--muted); font-size: 1.1rem; }
+.kpi.split { margin-bottom: .25rem; }
+.kpi-split { margin: 0 0 1.5rem; }
 h2.section { font-size: 1rem; font-weight: 600; margin: 0 0 .6rem; }
 .tagbars { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; }
 button.tagbar { position: relative; display: block; width: 100%; min-height: 44px; padding: 0; overflow: hidden; text-align: left; background: var(--tint); }

@@ -130,6 +130,16 @@ export async function saveBookName(name) {
   await afterLocalChange();
 }
 
+/** Bytes used on Drive as of the last sync: {recipes, photos}, or null if not known yet. */
+export async function driveSize() {
+  return db.tx(['files'], async (s) => {
+    const [paths, files] = [await s.files.keys(), await s.files.all()]; // both in key order
+    if (!files.some((f) => f.size >= 0)) return null;
+    const sum = (folder) => files.reduce((n, f, i) => n + (paths[i].startsWith(folder) ? f.size || 0 : 0), 0);
+    return { recipes: sum('recipes/'), photos: sum('images/') };
+  });
+}
+
 /** Save recipes whose tags changed (from renameTag / deleteTag). */
 export async function saveTagChanges(changed, onProgress) {
   const updated = nowIso();
@@ -327,7 +337,7 @@ async function search(q) {
   do {
     const params = new URLSearchParams({
       q, pageSize: '1000', spaces: 'drive',
-      fields: 'nextPageToken,files(id,name,modifiedTime)',
+      fields: 'nextPageToken,files(id,name,modifiedTime,size)',
       ...(pageToken && { pageToken }),
     });
     const page = await (await drive(`${API}?${params}`)).json();
@@ -443,7 +453,7 @@ async function findFile(path, folders) {
 
 async function upload(path, blob, folders) {
   let id = await findFile(path, folders); // avoids duplicates when retrying
-  const fields = 'uploadType=multipart&fields=id,modifiedTime';
+  const fields = 'uploadType=multipart&fields=id,modifiedTime,size';
   const create = () => drive(`${UPLOAD}?${fields}`, {
     method: 'POST',
     ...multipart({ name: fileName(path), parents: [parentOf(path, folders)] }, blob),
@@ -458,7 +468,7 @@ async function upload(path, blob, folders) {
     response = await create();
   }
   const file = await response.json();
-  await db.put('files', { driveId: file.id, modifiedTime: file.modifiedTime }, path);
+  await db.put('files', { driveId: file.id, modifiedTime: file.modifiedTime, size: Number(file.size) }, path);
 }
 
 async function trash(path, folders) {
@@ -577,7 +587,11 @@ async function pull(folders) {
       if (path.startsWith('images/') && !remoteImages.has(fileName(path))) await s.files.delete(path);
     }
     for (const [name, file] of remoteImages) {
-      await s.files.put({ driveId: file.id, modifiedTime: file.modifiedTime }, `images/${name}`);
+      await s.files.put({ driveId: file.id, modifiedTime: file.modifiedTime, size: Number(file.size) }, `images/${name}`);
+    }
+    for (const [name, file] of remoteRecipes) { // only the size: merge() keeps the rest
+      const known = await s.files.get(`recipes/${name}`);
+      if (known && known.size !== Number(file.size)) await s.files.put({ ...known, size: Number(file.size) }, `recipes/${name}`);
     }
   });
 

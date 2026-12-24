@@ -301,6 +301,22 @@ export function rootCandidates(folders) {
   return [ROOT_NAME, OLD_ROOT_NAME].flatMap((name) => folders.filter((f) => f.name === name));
 }
 
+// ---------- File sizes ----------
+
+/** Bytes as a short number and unit, e.g. {value: '2.4', unit: 'MB'}. 1 MB = 1000 KB. */
+export function readableSize(bytes) {
+  let n = bytes / 1000;
+  if (n > 0 && n < 1) n = 1; // never show a real file as 0
+  let unit = 'KB';
+  for (const next of ['MB', 'GB']) {
+    if (Math.round(n) < 1000) break;
+    n /= 1000;
+    unit = next;
+  }
+  const rounded = unit === 'KB' || n >= 9.95 ? Math.round(n) : Math.round(n * 10) / 10;
+  return { value: String(rounded), unit };
+}
+
 // ---------- Conflicts ----------
 
 const content = (r) => JSON.stringify([r.title, r.tags, r.created, r.updated, r.body_markdown, r.images]);
