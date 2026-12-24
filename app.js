@@ -1038,7 +1038,7 @@ async function statsScreen() {
     ${tags.length ? `<ul class="tagbars">${tags.map((t) => `
       <li><button type="button" class="tagbar" data-tag="${esc(t.name)}" aria-label="${esc(t.name)}, ${plural(t.count, 'recipe')}. Show these recipes.">
         <span class="fill"></span>
-        <span class="label"><span class="name">${esc(t.name)}</span><span class="count">${t.count}</span></span>
+        <span class="label"><b>${t.count}</b> · ${esc(t.name)}</span>
       </button></li>`).join('')}</ul>` : '<p class="meta">No tags are in use yet.</p>'}`;
   // Set with the style object (not an inline style attribute), which the page's security policy allows.
   view.querySelectorAll('button.tagbar').forEach((b, i) => {

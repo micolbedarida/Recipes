@@ -244,12 +244,13 @@ label.pick input { width: 22px; height: 22px; margin: 0; accent-color: var(--acc
 
 /* Your cookbook in numbers */
 .kpis { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.75fr); gap: .5rem; margin: .5rem 0 1.5rem; }
-.kpi { padding: .75rem .25rem; border-radius: 14px; background: var(--brush); text-align: center; font-size: 13px; line-height: 1.4; }
-.kpi b { display: block; margin-bottom: .2rem; font-size: clamp(1.5rem, 8vw, 3rem); font-weight: 700; line-height: 1.1; }
+.kpi { padding: .75rem .25rem; border: 1px solid var(--brush); border-radius: 14px; background: var(--tint); color: var(--muted); text-align: center; font-size: 13px; line-height: 1.4; }
+.kpi b { display: block; color: var(--text); margin-bottom: .2rem; font-size: clamp(1.5rem, 8vw, 3rem); font-weight: 700; line-height: 1.1; }
 h2.section { font-size: 1rem; font-weight: 600; margin: 0 0 .6rem; }
 .tagbars { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; }
-button.tagbar { position: relative; display: block; width: 100%; min-height: 44px; padding: 0; overflow: hidden; text-align: left; background: var(--tint); }
-.tagbar .fill { position: absolute; top: 0; bottom: 0; left: 0; width: var(--w); background: var(--brush); }
-.tagbar .label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: 0 .75rem; color: var(--text); }
-.tagbar .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tagbar .count { flex: none; font-weight: 600; }
+/* The bar's length shows the count. A long name may run past the end of a short bar:
+   the pale edge around the letters keeps the bar's outline from cutting through them. */
+button.tagbar { position: relative; display: block; width: 100%; min-height: 44px; padding: 0 .75rem; border: 0; background: none; text-align: left; }
+.tagbar .fill { position: absolute; top: 0; bottom: 0; left: 0; width: var(--w); border: 1px solid var(--brush); border-radius: var(--radius); background: var(--tint); }
+.tagbar .label { position: relative; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; -webkit-text-stroke: 7px var(--tint); paint-order: stroke fill; stroke-linejoin: round; }
+.tagbar b { font-weight: 600; }
