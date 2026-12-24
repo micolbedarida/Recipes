@@ -108,12 +108,15 @@ textarea { resize: vertical; }
 .filter[open] summary::after { margin-top: .2rem; transform: rotate(-135deg); }
 
 .menu { position: relative; }
+.bar .menu { margin-left: auto; }
 .menu summary { list-style: none; min-width: 44px; text-align: center; }
 .menu summary::-webkit-details-marker { display: none; }
 .menu nav {
   position: absolute; right: 0; top: calc(100% + .3rem); z-index: 5; min-width: 12rem;
-  border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg);
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); overflow: hidden;
 }
+.menu a[aria-current] { background: var(--tint); font-weight: 600; }
+.menu a:focus-visible { outline-offset: -2px; }
 .menu a { display: block; min-height: 44px; padding: .65rem 1rem; color: inherit; white-space: nowrap; text-decoration: none; }
 .show { position: sticky; bottom: max(.5rem, env(safe-area-inset-bottom)); width: 100%; margin-top: .4rem; }
 .show[hidden] { display: none; }

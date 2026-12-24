@@ -159,12 +159,26 @@ banner.onclick = async (e) => {
 
 // ---------- Menu ----------
 
-// The ☰ menu closes when you tap elsewhere or press Escape.
+const MENU = [
+  ['', 'All recipes'], ['assistant', 'AI assistant'], ['tags', 'Manage Tags'], ['settings', 'Settings'],
+  ['help', 'Help'], ['stats', 'Your cookbook in numbers'],
+];
+
+/** The ☰ menu, on every page. The page you are on is marked; a recipe's own pages are not in it. */
+function menu() {
+  const [, screen = ''] = location.hash.split('/');
+  return `<details class="menu">
+        <summary class="button" aria-label="Menu">☰</summary>
+        <nav>${MENU.map(([to, label]) => `<a href="#/${to}"${to === screen ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
+      </details>`;
+}
+
+// The menu closes when you choose something, tap elsewhere or press Escape.
 const closeMenu = (except) => {
   const menu = view.querySelector('details.menu[open]');
   if (menu && !menu.contains(except)) menu.open = false;
 };
-document.addEventListener('click', (e) => closeMenu(e.target));
+document.addEventListener('click', (e) => closeMenu(e.target.closest?.('.menu a') ? null : e.target));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 
 // ---------- Cookbook name ----------
@@ -237,10 +251,7 @@ async function listScreen() {
           <path d="M2 9C30 5 62 4 98 3.500C140 2.500 196 1.500 250 2.500L258 4L247 5.500L256 7.500C214 8 170 8.500 128 10C88 11 50 11.500 18 13L6 12.500L13 11Z"/>
         </svg>
       </div>
-      <details class="menu">
-        <summary class="button" aria-label="Menu">☰</summary>
-        <nav><a href="#/assistant">AI assistant</a><a href="#/tags">Manage Tags</a><a href="#/settings">Settings</a><a href="#/help">Help</a><a href="#/stats">Your cookbook in numbers</a></nav>
-      </details>
+      ${menu()}
     </header>
     <div class="addwrap"><a class="button primary add" href="#/new" aria-label="Add recipe">+</a><span class="addlabel" aria-hidden="true">Add recipe</span></div>
     <label class="search"><span class="sr">Search titles</span>
@@ -446,6 +457,7 @@ async function recipeScreen(id) {
       <span class="grow"></span>
       <a class="button text" href="#/edit/${encodeURIComponent(id)}">Edit</a>
       <button class="text" id="delete">Delete</button>
+      ${menu()}
     </header>
     <article>
       <h1>${esc(recipe.title)}</h1>
@@ -536,7 +548,9 @@ async function recipeScreen(id) {
 }
 
 function notFound() {
-  view.innerHTML = '<p>Recipe not found.</p><a class="button primary" href="#/">Back</a>';
+  view.innerHTML = `
+    <header class="bar"><a class="button primary" href="#/">Back</a>${menu()}</header>
+    <p>Recipe not found.</p>`;
 }
 
 // ---------- Add / edit ----------
@@ -586,6 +600,7 @@ async function editScreen(id) {
         <a class="button primary" href="${back}">Cancel</a>
         <span class="grow"></span>
         <button class="primary" type="submit">Save</button>
+        ${menu()}
       </header>
       <label>Title <input id="title" required value="${esc(state.title)}"></label>
       <div class="field">
@@ -791,7 +806,7 @@ async function tagsScreen() {
   const inExtras = (name) => extras.some((e) => e.toLowerCase() === name.toLowerCase());
   const without = (name) => extras.filter((e) => e.toLowerCase() !== name.toLowerCase());
   view.innerHTML = `
-    <header class="bar"><a class="button primary" href="#/">Back</a></header>
+    <header class="bar"><a class="button primary" href="#/">Back</a>${menu()}</header>
     <h1>Manage Tags</h1>
     <button class="primary" id="addtag" type="button">Add tag</button>
     <p role="status" id="progress"></p>
@@ -933,7 +948,7 @@ async function tagsScreen() {
 async function recoverScreen() {
   const entries = await sync.listConflicts();
   view.innerHTML = `
-    <header class="bar"><a class="button primary" href="#/">Back</a></header>
+    <header class="bar"><a class="button primary" href="#/">Back</a>${menu()}</header>
     <h1>Old versions</h1>
     <p>When two devices change the same recipe, the newer change wins. The other version is kept
     here, on this device only, for 7 days.</p>
@@ -967,7 +982,7 @@ const showTheme = async () => applyTheme(await sync.theme());
 
 async function settingsScreen() {
   view.innerHTML = `
-    <header class="bar"><a class="button primary" href="#/">Back</a></header>
+    <header class="bar"><a class="button primary" href="#/">Back</a>${menu()}</header>
     <h1>Settings</h1>
     <section class="setting">
       <h2>Rename cookbook</h2>
@@ -1010,7 +1025,7 @@ async function statsScreen() {
   const total = size && readableSize(size.recipes + size.photos);
   const part = (bytes) => { const { value, unit } = readableSize(bytes); return `${value} ${unit}`; };
   view.innerHTML = `
-    <header class="bar"><a class="button primary" href="#/">Back</a></header>
+    <header class="bar"><a class="button primary" href="#/">Back</a>${menu()}</header>
     <h1>Your cookbook in numbers</h1>
     <div class="kpis">
       <div class="kpi"><b>${all.length}</b>${all.length === 1 ? 'recipe' : 'recipes'}</div>
@@ -1044,7 +1059,7 @@ async function statsScreen() {
 async function helpScreen() {
   const folder = await sync.folderName();
   view.innerHTML = `
-    <header class="bar"><a class="button primary" href="#/">Back</a></header>
+    <header class="bar"><a class="button primary" href="#/">Back</a>${menu()}</header>
     <h1>Help</h1>
     <h2>Filtering by tag</h2>
     <p>Type tags joined by <b>and</b>, <b>or</b> and <b>not</b>, or tap them in the list. For example:
@@ -1100,7 +1115,7 @@ async function route() {
   else if (screen === 'help') await helpScreen();
   else if (screen === 'stats') await statsScreen();
   else if (screen === 'settings') await settingsScreen();
-  else if (screen === 'assistant') await assistantScreen(view, { resizePhoto });
+  else if (screen === 'assistant') await assistantScreen(view, { resizePhoto, menu });
   else await listScreen();
   window.scrollTo(0, screen ? 0 : listScroll);
   askForName();
@@ -1128,6 +1143,7 @@ sync.onStatus((s, version) => {
     if (editor || busy || viewer.open) return;
     if (current === '#/') return refreshList();
     const y = window.scrollY;
+    const menuOpen = Boolean(view.querySelector('details.menu[open]'));
     if (current.startsWith('#/recipe/')) {
       const open = decodeURIComponent(current.slice(9));
       const adding = view.querySelector('#tagadd')?.hidden === false;
@@ -1136,6 +1152,7 @@ sync.onStatus((s, version) => {
     }
     else if (current === '#/tags' && !view.querySelector('dialog[open]')) await tagsScreen();
     else if (current === '#/stats') await statsScreen();
+    if (menuOpen) view.querySelector('details.menu').open = true; // the redraw closed it
     window.scrollTo(0, y);
   }, 200);
 });

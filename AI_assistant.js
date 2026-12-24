@@ -224,7 +224,7 @@ async function saveDraft(d) {
 
 // ---------- Screen ----------
 
-export async function assistantScreen(view, { resizePhoto }) {
+export async function assistantScreen(view, { resizePhoto, menu }) {
   const key = await keyOf();
   const settings = await loadSettings();
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -238,6 +238,7 @@ export async function assistantScreen(view, { resizePhoto }) {
       <a class="button primary" href="#/">Back</a>
       <span class="grow"></span>
       <button class="text" id="reset" type="button">New chat</button>
+      ${menu()}
     </header>
     <h1>AI assistant</h1>
     <div id="notice"></div>
@@ -535,7 +536,7 @@ export async function assistantScreen(view, { resizePhoto }) {
       const value = view.querySelector('#key').value.trim();
       if (!value.startsWith('sk-ant-')) return alert('That does not look like an Anthropic key. It starts with sk-ant-');
       await db.put('meta', value, 'anthropicKey');
-      assistantScreen(view, { resizePhoto });
+      assistantScreen(view, { resizePhoto, menu });
     };
   }
   const forget = view.querySelector('#forget');
@@ -543,7 +544,7 @@ export async function assistantScreen(view, { resizePhoto }) {
     forget.onclick = async () => {
       if (!confirm('Remove the API key from this device? You can paste it in again later.')) return;
       await db.del('meta', 'anthropicKey');
-      assistantScreen(view, { resizePhoto });
+      assistantScreen(view, { resizePhoto, menu });
     };
   }
   if (!key) return;
