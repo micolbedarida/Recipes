@@ -185,6 +185,14 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
   .addwrap:hover .addlabel, .addwrap:focus-within .addlabel { display: inline; }
 }
 
+/* New recipe: the way to the AI assistant; the full sentence appears beside it on hover (laptops). */
+.aiwrap { display: flex; width: fit-content; align-items: center; gap: .75rem; margin-bottom: 1rem; }
+.button.ai { border-color: var(--accent); color: var(--accent); }
+.ailabel { display: none; color: var(--accent); }
+@media (hover: hover) {
+  .aiwrap:hover .ailabel, .aiwrap:focus-within .ailabel { display: inline; }
+}
+
 /* iPhone: a solid white strip behind the clock and battery, so recipes scrolling
    past don't show through it as a blur. */
 body::before {

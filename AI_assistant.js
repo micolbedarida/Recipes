@@ -1,4 +1,4 @@
-// AI assistant screen (#/assistant): talk or type, get a draft recipe, approve it.
+// AI assistant screen (#/assistant, opened from the New recipe page): talk or type, get a draft recipe, approve it.
 //
 // The Anthropic API key is typed in once and kept on this device only (IndexedDB "meta",
 // which is never synced to Drive). The chat goes straight from the browser to api.anthropic.com.
@@ -32,7 +32,8 @@ const MAX_STEPS = 8; // tool round trips for one message, a safety stop against 
 
 // Simple outline icons, drawn in the text colour.
 const icon = (paths) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
-const ICON = {
+export const ICON = {
+  wand: icon('<path d="M3 21 11 13"/><path d="M15 2.5l1.7 4.8 4.8 1.7-4.8 1.7L15 15.5l-1.7-4.8L8.5 9l4.8-1.7z"/>'),
   camera: icon('<path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>'),
   mic: icon('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
   stop: icon('<rect x="6" y="6" width="12" height="12" rx="2"/>'),
@@ -235,7 +236,7 @@ export async function assistantScreen(view, { resizePhoto, menu }) {
 
   view.innerHTML = `
     <header class="bar">
-      <a class="button primary" href="#/">Back</a>
+      <a class="button primary" href="#/new">Back</a>
       <span class="grow"></span>
       <button class="text" id="reset" type="button">New chat</button>
       ${menu()}

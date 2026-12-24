@@ -3,7 +3,7 @@
 
 import * as db from './db.js';
 import * as sync from './sync.js';
-import { assistantScreen } from './AI_assistant.js';
+import { assistantScreen, ICON } from './AI_assistant.js';
 import {
   escapeHtml as esc, renderMarkdown, splitStructured, buildStructured, filterRecipes, tagCounts, addTag, renameTag,
   deleteTag, uniqueId, nowIso, parseTagFilter, addToFilter, removeLastFromFilter,
@@ -160,7 +160,7 @@ banner.onclick = async (e) => {
 // ---------- Menu ----------
 
 const MENU = [
-  ['', 'All recipes'], ['assistant', 'AI assistant'], ['tags', 'Manage Tags'], ['settings', 'Settings'],
+  ['', 'All recipes'], ['tags', 'Manage Tags'], ['settings', 'Settings'],
   ['help', 'Help'], ['stats', 'Your cookbook in numbers'],
 ];
 
@@ -602,6 +602,7 @@ async function editScreen(id) {
         <button class="primary" type="submit">Save</button>
         ${menu()}
       </header>
+      ${recipe ? '' : `<div class="aiwrap"><a class="button ai" href="#/assistant" aria-label="Use AI to create a new recipe">${ICON.wand} Use AI</a><span class="ailabel" aria-hidden="true">Use AI to create a new recipe</span></div>`}
       <label>Title <input id="title" required value="${esc(state.title)}"></label>
       <div class="field">
         <label for="tag">Tags</label>
