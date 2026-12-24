@@ -12,8 +12,8 @@
   --text: #1f1b18;
   --muted: #6b625c;
   --line: #e5e0da;
-  --brush: #e8894f;   /* decoration only, never small text */
-  --accent: #b9531c;  /* text, buttons, links, active filters, focus */
+  --brush: #e8894f;   /* fills behind dark text, and decoration; never the colour of text */
+  --accent: #b55317;  /* text, buttons, links, active filters, focus */
   --tint: #fef6f1;    /* behind active filter chips */
   --on-accent: #ffffff;
   --radius: 10px;
@@ -222,17 +222,13 @@ label.pick input { width: 22px; height: 22px; margin: 0; accent-color: var(--acc
 .draft input:not([type]), .draft textarea { display: block; width: 100%; margin-top: .25rem; }
 
 /* Your cookbook in numbers */
-.kpi { display: flex; align-items: baseline; gap: .6rem; margin: .5rem 0 1.25rem; }
-.kpi-number { font-size: 3.25rem; font-weight: 600; line-height: 1; }
-.kpi-label { color: var(--muted); font-size: 1.1rem; }
-.kpi.split { margin-bottom: .25rem; }
-.kpi-split { margin: 0 0 1.5rem; }
+.kpis { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.75fr); gap: .5rem; margin: .5rem 0 1.5rem; }
+.kpi { padding: .75rem .25rem; border-radius: 14px; background: var(--brush); text-align: center; font-size: 13px; line-height: 1.4; }
+.kpi b { display: block; margin-bottom: .2rem; font-size: clamp(1.5rem, 8vw, 3rem); font-weight: 700; line-height: 1.1; }
 h2.section { font-size: 1rem; font-weight: 600; margin: 0 0 .6rem; }
 .tagbars { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; }
 button.tagbar { position: relative; display: block; width: 100%; min-height: 44px; padding: 0; overflow: hidden; text-align: left; background: var(--tint); }
-.tagbar .fill { position: absolute; top: 0; bottom: 0; left: 0; width: var(--w); background: var(--accent); }
+.tagbar .fill { position: absolute; top: 0; bottom: 0; left: 0; width: var(--w); background: var(--brush); }
 .tagbar .label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: 0 .75rem; color: var(--text); }
-/* The same words again in white, cut off at the end of the orange, so they read on both colours. */
-.tagbar .label.on { color: var(--on-accent); clip-path: inset(0 calc(100% - var(--w)) 0 0); }
 .tagbar .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tagbar .count { flex: none; font-weight: 600; }
