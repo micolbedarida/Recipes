@@ -107,7 +107,8 @@ textarea { resize: vertical; }
   position: absolute; right: 0; top: calc(100% + .3rem); z-index: 5; min-width: 12rem;
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg);
 }
-.menu a { display: block; min-height: 44px; padding: .65rem 1rem; color: inherit; white-space: nowrap; text-decoration: none; }
+.menu a, .menu nav button { display: block; min-height: 44px; padding: .65rem 1rem; color: inherit; white-space: nowrap; text-decoration: none; }
+.menu nav button { width: 100%; border: 0; border-radius: 0; background: none; text-align: left; }
 .show { position: sticky; bottom: max(.5rem, env(safe-area-inset-bottom)); width: 100%; margin-top: .4rem; }
 .show[hidden] { display: none; }
 .show:disabled { opacity: 1; background: var(--bg); border-color: var(--line); color: var(--muted); }
@@ -199,6 +200,10 @@ label.pick input { width: 22px; height: 22px; margin: 0; accent-color: var(--acc
 #pickrecipes { width: min(26rem, 94vw); }
 #pickrecipes h2 { font-size: 1.1rem; margin: 0 0 .6rem; }
 #prlist { max-height: 50vh; overflow-y: auto; margin: .5rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+
+/* Name or rename the cookbook */
+#naming { width: min(24rem, 92vw); }
+#naming h2 { margin-top: 0; }
 
 /* AI assistant */
 .chat { display: flex; flex-direction: column; gap: .5rem; margin: .5rem 0 1rem; }

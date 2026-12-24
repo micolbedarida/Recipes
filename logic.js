@@ -270,9 +270,35 @@ export function planOutbox(queue, op) {
       return { remove: seqs((e) => e.id === op.id && (e.type === 'upsert' || e.type === 'image')), add: op };
     case 'tags': // the saved list of extra tags: only the latest matters
       return { remove: seqs((e) => e.type === 'tags'), add: op };
+    case 'book': // the cookbook's name: only the latest matters
+      return { remove: seqs((e) => e.type === 'book'), add: op };
     default:
       throw new Error(`Unknown operation ${op.type}`);
   }
+}
+
+// ---------- Cookbook name and Drive folder ----------
+
+export const DEFAULT_BOOK_NAME = 'My Recipes';
+export const MAX_BOOK_NAME = 40;
+export const ROOT_NAME = 'Recipes'; // the Drive folder for new people
+export const OLD_ROOT_NAME = "Micchi's Recipes"; // the first owner's Drive folder, and their starting title
+
+/** Check a typed cookbook name. Returns {name} tidied up, or {error} to show. */
+export function checkBookName(text) {
+  const name = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (!name) return { error: 'Please type a name.' };
+  if (name.length > MAX_BOOK_NAME) return { error: `Please use at most ${MAX_BOOK_NAME} characters.` };
+  return { name };
+}
+
+/**
+ * The folders that can be the app's main folder, best first: "Recipes", then the old name.
+ * Drive's search is loose (asking for "Recipes" can also return the "recipes" subfolder),
+ * so only an exact name counts.
+ */
+export function rootCandidates(folders) {
+  return [ROOT_NAME, OLD_ROOT_NAME].flatMap((name) => folders.filter((f) => f.name === name));
 }
 
 // ---------- Conflicts ----------

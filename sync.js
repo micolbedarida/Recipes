@@ -4,13 +4,15 @@
 // sync() then pulls newer files from Drive and pushes the queue.
 
 import * as db from './db.js';
-import { nowIso, planOutbox, decideMerge, uniqueId } from './logic.js';
+import {
+  nowIso, planOutbox, decideMerge, uniqueId, checkBookName, rootCandidates, ROOT_NAME, OLD_ROOT_NAME,
+} from './logic.js';
 
 const API = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FOLDER = 'application/vnd.google-apps.folder';
-const ROOT_NAME = "Micchi's Recipes";
+const BOOK_FILE = 'cookbook.json';
 const KEEP_CONFLICTS_MS = 7 * 24 * 60 * 60 * 1000;
 
 // ---------- Status ----------
@@ -24,6 +26,7 @@ export const status = {
   error: null,
   notice: null,    // progress text, e.g. "Downloading 12 of 189"
   missing: [],     // recipes deleted elsewhere, waiting for the user's decision
+  needsName: false, // a new person, signed in, with no cookbook name yet
   remoteEmpty: false, // Drive has no recipes: offer the first import
 };
 
@@ -102,6 +105,28 @@ export async function saveExtraTags(names) {
     await s.meta.put({ names, updated: nowIso() }, 'extraTags');
     await enqueue(s, { type: 'tags' });
   });
+  await afterLocalChange();
+}
+
+/** Name of the main Drive folder. Folders remembered without a name date from before v29. */
+export async function folderName() {
+  const folders = await db.get('meta', 'folders');
+  return folders ? folders.rootName ?? OLD_ROOT_NAME : ROOT_NAME;
+}
+
+/** The cookbook's name, or null if none is chosen yet. Kept in cookbook.json on Drive. */
+export async function bookName() {
+  const saved = await db.get('meta', 'bookName');
+  if (saved) return saved.name;
+  return (await folderName()) === OLD_ROOT_NAME ? OLD_ROOT_NAME : null; // the first owner's title
+}
+
+export async function saveBookName(name) {
+  await db.tx(['meta', 'outbox'], async (s) => {
+    await s.meta.put({ name, updated: nowIso() }, 'bookName');
+    await enqueue(s, { type: 'book' });
+  });
+  status.needsName = false;
   await afterLocalChange();
 }
 
@@ -321,15 +346,41 @@ async function listFolder(folderId) {
 
 async function findOrCreateFolder(name, parent) {
   const q = `name = ${quote(name)} and mimeType = '${FOLDER}' and trashed = false` +
-    (parent ? ` and ${quote(parent)} in parents` : '');
-  const [found] = await search(q);
-  if (found) return found.id;
+    ` and ${quote(parent)} in parents`;
+  const found = (await search(q)).find((f) => f.name === name);
+  return found ? found.id : createFolder(name, parent);
+}
+
+async function createFolder(name, parent) {
   const response = await drive(`${API}?fields=id`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, mimeType: FOLDER, ...(parent && { parents: [parent] }) }),
   });
   return (await response.json()).id;
+}
+
+/** Does this main folder have any recipe files in it? */
+async function holdsRecipes(root) {
+  const inside = await search(`${quote(root)} in parents and mimeType = '${FOLDER}' and trashed = false`);
+  for (const folder of inside.filter((f) => f.name === 'recipes')) {
+    if ([...(await listFolder(folder.id)).keys()].some((name) => name.endsWith('.json'))) return true;
+  }
+  return false;
+}
+
+/**
+ * Find the main folder, or create "Recipes" if there is none. If both names exist, an
+ * empty "Recipes" must never hide the recipes in the old folder, so the first one that
+ * holds recipes wins. A failed search throws, so it can't lead to a new, empty folder.
+ */
+async function findRoot() {
+  const names = [ROOT_NAME, OLD_ROOT_NAME].map((name) => `name = ${quote(name)}`).join(' or ');
+  const found = rootCandidates(await search(`(${names}) and mimeType = '${FOLDER}' and trashed = false`));
+  if (found.length > 1) {
+    for (const folder of found) if (await holdsRecipes(folder.id)) return folder;
+  }
+  return found[0] ?? { id: await createFolder(ROOT_NAME), name: ROOT_NAME };
 }
 
 async function folderExists(id) {
@@ -352,9 +403,10 @@ async function ensureFolders() {
       await s.meta.delete('folders');
     });
   }
-  const root = await findOrCreateFolder(ROOT_NAME);
+  const { id: root, name: rootName } = await findRoot();
   const folders = {
     root,
+    rootName,
     recipes: await findOrCreateFolder('recipes', root),
     images: await findOrCreateFolder('images', root),
   };
@@ -378,7 +430,7 @@ function multipart(metadata, blob) {
 const fileName = (path) => path.slice(path.indexOf('/') + 1);
 
 /** Drive id for a path such as "recipes/x.json", from the map or by name. */
-// recipes/x.json and images/x.jpg live in their folders; tags.json lives in the main folder.
+// recipes/x.json and images/x.jpg live in their folders; tags.json and cookbook.json live in the main folder.
 const parentOf = (path, folders) => folders[path.split('/')[0]] ?? folders.root;
 
 async function findFile(path, folders) {
@@ -386,7 +438,7 @@ async function findFile(path, folders) {
   if (known) return known.driveId;
   const parent = parentOf(path, folders);
   const found = await search(`name = ${quote(fileName(path))} and ${quote(parent)} in parents and trashed = false`);
-  return found[0]?.id ?? null;
+  return found.find((f) => f.name === fileName(path))?.id ?? null; // Drive's search is loose
 }
 
 async function upload(path, blob, folders) {
@@ -500,7 +552,8 @@ async function pull(folders) {
 
   // The list of extra tags (tags.json). Unsent local changes win; they are uploaded next.
   let tagsChanged = false;
-  const tagFile = (await listFolder(folders.root)).get('tags.json');
+  const mainFiles = await listFolder(folders.root);
+  const tagFile = mainFiles.get('tags.json');
   if (tagFile) {
     const seen = await db.get('files', 'tags.json');
     const pending = (await db.all('outbox')).some((e) => e.type === 'tags');
@@ -515,6 +568,8 @@ async function pull(folders) {
       }
     }
   }
+
+  const nameChanged = await pullBookName(mainFiles.get(BOOK_FILE), folders);
 
   // Keep the image map in step with Drive.
   await db.tx(['files'], async (s) => {
@@ -535,7 +590,36 @@ async function pull(folders) {
     .map((r) => ({ id: r.id, title: r.title }));
   status.remoteEmpty = remoteRecipes.size === 0;
   status.notice = null;
-  emit(changed.length > 0 || tagsChanged);
+  emit(changed.length > 0 || tagsChanged || nameChanged);
+}
+
+/** Take the cookbook's name from Drive. An unsent local change wins; it is uploaded next. */
+async function pullBookName(file, folders) {
+  if (file) {
+    status.needsName = false;
+    if ((await db.get('files', BOOK_FILE))?.modifiedTime === file.modifiedTime) return false;
+    const remote = await (await download(file.id)).json().catch(() => null);
+    const { name } = checkBookName(remote?.name);
+    if (!name) return false; // unreadable: leave it, rather than guess
+    return db.tx(['meta', 'files', 'outbox'], async (s) => {
+      if ((await s.outbox.all()).some((e) => e.type === 'book')) return false;
+      await s.meta.put({ name, updated: nowIso() }, 'bookName');
+      await s.files.put({ driveId: file.id, modifiedTime: file.modifiedTime }, BOOK_FILE);
+      return true;
+    });
+  }
+  // Nothing on Drive yet. The first owner starts with the old folder's name; others are asked.
+  return db.tx(['meta', 'files', 'outbox'], async (s) => {
+    await s.files.delete(BOOK_FILE); // if it was removed from Drive, upload a new one
+    const saved = await s.meta.get('bookName');
+    if (!saved && (folders.rootName ?? OLD_ROOT_NAME) !== OLD_ROOT_NAME) {
+      status.needsName = true;
+      return false;
+    }
+    if (!saved) await s.meta.put({ name: OLD_ROOT_NAME, updated: nowIso() }, 'bookName');
+    await enqueue(s, { type: 'book' });
+    return !saved;
+  });
 }
 
 /** Fetch every photo not yet on this device, so they work offline. */
@@ -573,6 +657,9 @@ async function run(op, folders) {
   if (op.type === 'tags') {
     const names = (await db.get('meta', 'extraTags'))?.names ?? [];
     await upload('tags.json', new Blob([JSON.stringify({ tags: names }, null, 2)], { type: 'application/json' }), folders);
+  } else if (op.type === 'book') {
+    const saved = await db.get('meta', 'bookName');
+    if (saved) await upload(BOOK_FILE, new Blob([JSON.stringify({ name: saved.name }, null, 2)], { type: 'application/json' }), folders);
   } else if (op.type === 'upsert') {
     const recipe = await db.get('recipes', op.id);
     if (!recipe) return;

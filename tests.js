@@ -4,7 +4,7 @@ import {
   nowIso, slugify, uniqueId, tagCounts, addTag, renameTag, deleteTag, filterRecipes,
   parseTagFilter, addToFilter, removeLastFromFilter,
   filterUsesTag,
-  planOutbox, decideMerge, renderMarkdown, splitStructured, buildStructured,
+  checkBookName, rootCandidates, planOutbox, decideMerge, renderMarkdown, splitStructured, buildStructured,
 } from './logic.js';
 
 const results = [];
@@ -271,6 +271,23 @@ test('saved extra tags show with 0 recipes, without duplicating used ones', () =
 });
 test('outbox keeps only the latest tag list upload', () => {
   equal(queueUp({ type: 'tags' }, { type: 'tags' }), ['tags:undefined']);
+});
+
+test('outbox keeps only the latest cookbook name upload', () => {
+  equal(queueUp({ type: 'book' }, { type: 'tags' }, { type: 'book' }), ['tags:undefined', 'book:undefined']);
+});
+test('cookbook name: tidied, not empty, at most 40 characters', () => {
+  equal(checkBookName("  Alex's   Recipes "), { name: "Alex's Recipes" });
+  equal(checkBookName('   '), { error: 'Please type a name.' });
+  equal(checkBookName(undefined), { error: 'Please type a name.' });
+  equal(checkBookName('x'.repeat(40)), { name: 'x'.repeat(40) });
+  equal(checkBookName('x'.repeat(41)), { error: 'Please use at most 40 characters.' });
+});
+test('main Drive folder: "Recipes" first, then the old name, never the "recipes" subfolder', () => {
+  const [sub, old, main] = ['recipes', "Micchi's Recipes", 'Recipes'].map((name, id) => ({ id, name }));
+  equal(rootCandidates([sub, old]), [old]);
+  equal(rootCandidates([sub, old, main]), [main, old]);
+  equal(rootCandidates([sub]), []);
 });
 
 const failed = results.filter((r) => r.error);

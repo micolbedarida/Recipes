@@ -1,7 +1,10 @@
 # Recipes
 
 A personal recipe app. It runs in the browser, works offline, and keeps your data in a
-folder called **Micchi's Recipes** in your Google Drive. There is no server and no build step.
+folder called **Recipes** in your Google Drive. There is no server and no build step.
+
+The first owner's folder is called **Micchi's Recipes**, from before the name was changed. The app
+looks for `Recipes` first, then for `Micchi's Recipes`.
 
 Needs iOS 16.4 or later, or a current laptop browser.
 
@@ -98,11 +101,43 @@ reopen it and try again. This is the part of the app that could only be tested o
 - **Your Drive copy is the backup.** A browser may clear the data of a web page that is not
   installed.
 
+### Cookbook name
+
+A new person is asked to name their cookbook after signing in for the first time. The name can be
+changed any time under **☰ → Rename cookbook** (at most 40 characters). It is saved in Drive as
+`cookbook.json`, next to `tags.json`, so it follows the person to their other devices.
+
+- Only the title in the app and the browser tab change. The Drive folder keeps its name. **Do not
+  rename that folder in Drive**, or a new device will not find the recipes.
+- An iPhone may suggest the name when you add the app to the Home Screen. Other devices show
+  `Recipes`, which is fixed in `manifest.webmanifest`. Icons already added do not change.
+
 ### Conflicts
 
 If the same recipe was changed on two devices, the change made **last wins** (by the recipe's
 `updated` time). The other version is kept for **7 days** under **Old versions** (linked from **Help**), on the device
 that noticed the clash, where you can restore it.
+
+### Edit recipes in the app, not in Drive
+
+Add, change and delete recipes **only in the app**. Do not edit the files in the
+`Recipes` (or `Micchi's Recipes`) folder in Drive by hand, and do not drop new recipe files into it.
+
+Why:
+
+- **New files are invisible.** The app uses the `drive.file` permission, so it sees only files
+  it created itself. A recipe file you add by hand is never read.
+- **Edits are usually ignored or overwritten.** Each recipe file carries an `updated` time, and
+  the newer `updated` wins (see Conflicts). A hand edit does not change that time, so the app's
+  own copy counts as the same or newer and the next sync can write over your change.
+- **A small mistake makes the file unreadable.** Recipes are JSON, and the app skips any file
+  that is not a complete, valid recipe. It writes a warning to the browser console and does not
+  show the recipe or tell you.
+- **Photos are linked by name.** Each recipe lists its photos by file name, so moving, renaming
+  or replacing a photo in Drive breaks the link.
+
+Drive is for backup and for restoring from Trash or version history. For any change to a recipe,
+use the app: it saves on the device and sends the change to Drive on the next sync.
 
 ### Deleting
 
@@ -134,7 +169,7 @@ python3 -m http.server 8000
 ```
 
 Then open <http://localhost:8000/> for the app, or <http://localhost:8000/tests.html> for the
-tests (slugify, tag filters, sorting, search, outbox order, tag rename/merge/delete, conflict
+tests (cookbook name, slugify, tag filters, sorting, search, outbox order, tag rename/merge/delete, conflict
 rule, Markdown).
 
 ## Files

@@ -7,7 +7,7 @@ import { assistantScreen } from './AI_assistant.js';
 import {
   escapeHtml as esc, renderMarkdown, splitStructured, buildStructured, filterRecipes, tagCounts, addTag, renameTag,
   deleteTag, uniqueId, nowIso, parseTagFilter, addToFilter, removeLastFromFilter,
-  filterUsesTag,
+  filterUsesTag, checkBookName, DEFAULT_BOOK_NAME,
 } from './logic.js';
 
 const view = document.getElementById('view');
@@ -167,6 +167,62 @@ const closeMenu = (except) => {
 document.addEventListener('click', (e) => closeMenu(e.target));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 
+// ---------- Cookbook name ----------
+
+let bookTitle = DEFAULT_BOOK_NAME;
+
+/** Show the name in the title, the browser tab and the iPhone's Home Screen suggestion. */
+async function showBookName() {
+  bookTitle = (await sync.bookName()) ?? DEFAULT_BOOK_NAME;
+  document.title = bookTitle;
+  document.querySelector('meta[name=apple-mobile-web-app-title]').content = bookTitle;
+  const heading = view.querySelector('.brand');
+  if (heading) heading.textContent = bookTitle;
+}
+
+const naming = document.getElementById('naming');
+const nameInput = naming.querySelector('#naming-name');
+let mustName = false; // a new person's first name can't be skipped
+
+function openNaming(required) {
+  mustName = required;
+  naming.querySelector('#naming-title').textContent = required ? 'Name your cookbook' : 'Rename cookbook';
+  naming.querySelector('#naming-later').hidden = !required;
+  naming.querySelector('#naming-cancel').hidden = required;
+  naming.querySelector('#naming-problem').textContent = '';
+  nameInput.value = bookTitle;
+  naming.showModal();
+  nameInput.select();
+}
+
+naming.querySelector('#naming-cancel').onclick = () => naming.close();
+naming.addEventListener('cancel', (e) => { if (mustName) e.preventDefault(); });
+naming.addEventListener('keydown', (e) => { if (mustName && e.key === 'Escape') e.preventDefault(); });
+naming.addEventListener('close', () => askForName()); // in case a browser closes it anyway
+naming.querySelector('form').onsubmit = async (e) => {
+  e.preventDefault();
+  const problem = naming.querySelector('#naming-problem');
+  const { name, error } = checkBookName(nameInput.value);
+  problem.textContent = error ?? '';
+  if (error) return nameInput.focus();
+  try {
+    if (mustName || name !== bookTitle) await sync.saveBookName(name);
+    await showBookName();
+    naming.close();
+  } catch (err) {
+    problem.textContent = `Could not save: ${err.message}`;
+  }
+};
+
+/** Ask a new person for a name once Drive has been checked and has none. */
+function askForName() {
+  if (naming.open) {
+    if (mustName && !sync.status.needsName) naming.close(); // named on another device meanwhile
+  } else if (sync.status.needsName && current === '#/' && !busy && !document.querySelector('dialog[open]')) {
+    openNaming(true);
+  }
+}
+
 // ---------- List ----------
 
 async function listScreen() {
@@ -174,14 +230,14 @@ async function listScreen() {
   view.innerHTML = `
     <header class="masthead">
       <div>
-        <h1 class="brand">Micchi's Recipes</h1>
+        <h1 class="brand">${esc(bookTitle)}</h1>
         <svg class="brush" viewBox="0 0 260 14" preserveAspectRatio="none" aria-hidden="true">
           <path d="M2 9C30 5 62 4 98 3.500C140 2.500 196 1.500 250 2.500L258 4L247 5.500L256 7.500C214 8 170 8.500 128 10C88 11 50 11.500 18 13L6 12.500L13 11Z"/>
         </svg>
       </div>
       <details class="menu">
         <summary class="button" aria-label="Menu">☰</summary>
-        <nav><a href="#/assistant">AI assistant</a><a href="#/tags">Manage Tags</a><a href="#/help">Help</a><a href="#/stats">Your cookbook in numbers</a></nav>
+        <nav><a href="#/assistant">AI assistant</a><a href="#/tags">Manage Tags</a><button type="button" id="rename">Rename cookbook</button><a href="#/help">Help</a><a href="#/stats">Your cookbook in numbers</a></nav>
       </details>
     </header>
     <div class="addwrap"><a class="button primary add" href="#/new" aria-label="Add recipe">+</a><span class="addlabel" aria-hidden="true">Add recipe</span></div>
@@ -215,6 +271,7 @@ async function listScreen() {
     <ul class="recipes" id="results"></ul>`;
 
   view.querySelector('#statusslot').replaceWith(statusBar); // under the count line
+  view.querySelector('#rename').onclick = () => { closeMenu(); openNaming(false); };
   const search = view.querySelector('#search');
   search.oninput = () => { filter.query = search.value; updateResults(); };
   const details = view.querySelector('details.filter');
@@ -318,12 +375,12 @@ function renderImport() {
   const s = sync.status;
   // Only redraw when the message changes, so an open folder picker is not lost.
   const kind = recipes.length ? 'none'
-    : !s.signedIn ? 'welcome'
+    : !s.signedIn ? (s.configured ? 'welcome' : 'setup')
     : s.remoteEmpty && !s.syncing ? 'import' : 'loading';
   if (box.dataset.kind === kind || (box.dataset.kind === 'import' && kind === 'loading')) return;
   box.dataset.kind = kind;
   if (kind === 'none') { box.innerHTML = ''; return; }
-  if (kind === 'welcome') {
+  if (kind === 'welcome' || kind === 'setup') {
     box.innerHTML = `<div class="card"><h2>Welcome</h2>
       <p>${s.configured
     ? 'Sign in with Google to load your recipes from Drive.'
@@ -934,7 +991,8 @@ async function statsScreen() {
   });
 }
 
-function helpScreen() {
+async function helpScreen() {
+  const folder = await sync.folderName();
   view.innerHTML = `
     <header class="bar"><a class="button primary" href="#/">Back</a></header>
     <h1>Help</h1>
@@ -945,8 +1003,12 @@ function helpScreen() {
     <h2>Sorting</h2>
     <p>“Newest” and “oldest” go by the date a recipe was added, not when it was last edited.</p>
     <h2>Sync</h2>
-    <p>Changes are saved on this device first, then sent to the “Micchi's Recipes” folder in your
+    <p>Changes are saved on this device first, then sent to the “${esc(folder)}” folder in your
     Google Drive. Google sign-ins last about an hour; after that, tap “Sign in to sync”.</p>
+    <h2>Cookbook name</h2>
+    <p>To change the title of your cookbook, tap ☰ and then “Rename cookbook”. The new name shows on
+    all your devices after they sync. The folder in Google Drive keeps its own name, “${esc(folder)}”:
+    please don't rename that folder in Drive, or a new device will not find your recipes.</p>
     <h2>Conflicts</h2>
     <p>If the same recipe is changed on two devices, the change made last wins. The other version is
     kept for 7 days under <a href="#/recover">Old versions</a> on the device that noticed the clash.
@@ -983,11 +1045,12 @@ async function route() {
   else if (screen === 'edit') await editScreen(id);
   else if (screen === 'tags') await tagsScreen();
   else if (screen === 'recover') await recoverScreen();
-  else if (screen === 'help') helpScreen();
+  else if (screen === 'help') await helpScreen();
   else if (screen === 'stats') await statsScreen();
   else if (screen === 'assistant') await assistantScreen(view, { resizePhoto });
   else await listScreen();
   window.scrollTo(0, screen ? 0 : listScroll);
+  askForName();
 }
 
 window.addEventListener('hashchange', route);
@@ -999,6 +1062,7 @@ let redraw = null;
 sync.onStatus((s, version) => {
   renderStatus();
   renderBanner();
+  askForName();
   if (version === seenVersion) {
     if (current === '#/') renderImport();
     return;
@@ -1006,6 +1070,7 @@ sync.onStatus((s, version) => {
   clearTimeout(redraw);
   redraw = setTimeout(async () => {
     seenVersion = version;
+    await showBookName();
     if (editor || busy || viewer.open) return;
     if (current === '#/') return refreshList();
     const y = window.scrollY;
@@ -1021,6 +1086,7 @@ sync.onStatus((s, version) => {
   }, 200);
 });
 
+await showBookName();
 await route();
 renderStatus();
 await sync.start();
